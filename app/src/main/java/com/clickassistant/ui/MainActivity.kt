@@ -130,12 +130,29 @@ class MainActivity : AppCompatActivity() {
         btnAddAction.setOnClickListener { addNewAction() }
     }
 
-    // ---- 狀態更新 ----
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val serviceName = "$packageName/${com.clickassistant.service.ClickAccessibilityService::class.java.name}"
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabledServices.split(':').any { it.equals(serviceName, ignoreCase = true) }
+    }
 
     private fun updateServiceStatus() {
         val running = ClickAccessibilityServiceManager.instance != null
-        tvServiceStatus.text = if (running) "✅ 已啟用" else "❌ 未啟用"
-        tvServiceStatus.setTextColor(getColor(if (running) R.color.green else R.color.red))
+        if (running) {
+            tvServiceStatus.text = "✅ 已啟用"
+            tvServiceStatus.setTextColor(getColor(R.color.green))
+        } else {
+            if (isAccessibilityServiceEnabled()) {
+                tvServiceStatus.text = "⏳ 正在連線..."
+                tvServiceStatus.setTextColor(getColor(R.color.orange))
+            } else {
+                tvServiceStatus.text = "❌ 未啟用"
+                tvServiceStatus.setTextColor(getColor(R.color.red))
+            }
+        }
     }
 
     fun updateServiceStatusPublic() {
