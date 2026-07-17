@@ -34,20 +34,21 @@ class ScriptActionAdapter(
         holder.tvStepNumber.text = (position + 1).toString()
 
         // Traditional Chinese labels
-        when (action.type) {
+        val baseTypeLabel = when (action.type) {
             ScriptAction.ActionType.CLICK -> {
-                holder.tvActionType.text = "點擊 (CLICK)"
                 holder.tvActionDetails.text = "座標: (${action.x1.toInt()}, ${action.y1.toInt()})"
+                "點擊 (CLICK)"
             }
             ScriptAction.ActionType.SWIPE -> {
-                holder.tvActionType.text = "滑動 (SWIPE)"
                 holder.tvActionDetails.text = "起點: (${action.x1.toInt()}, ${action.y1.toInt()}) ➔ 終點: (${action.x2.toInt()}, ${action.y2.toInt()}) [${action.duration}ms]"
+                "滑動 (SWIPE)"
             }
             ScriptAction.ActionType.WAIT -> {
-                holder.tvActionType.text = "等待 (WAIT)"
                 holder.tvActionDetails.text = "持續時間: ${action.duration}ms"
+                "等待 (WAIT)"
             }
         }
+        holder.tvActionType.text = if (action.remark.isNotEmpty()) "$baseTypeLabel · ${action.remark}" else baseTypeLabel
 
         holder.tvActionDelay.text = "執行後延遲: ${action.delayAfter}ms"
 

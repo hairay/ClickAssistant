@@ -22,6 +22,13 @@ import com.clickassistant.service.FloatingControlService
 import com.google.android.material.switchmaterial.SwitchMaterial
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import android.view.WindowManager
+import android.view.MotionEvent
+import android.view.Gravity
+import android.graphics.Color
+import android.graphics.PixelFormat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -40,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSaveScript: Button
     private lateinit var btnLoadScript: Button
     private lateinit var btnDeleteScript: Button
+    private lateinit var btnExportScript: Button
+    private lateinit var btnImportScript: Button
     private lateinit var tvActionCount: TextView
     private lateinit var btnAddAction: Button
     private lateinit var rvActions: RecyclerView
@@ -108,6 +117,8 @@ class MainActivity : AppCompatActivity() {
         btnSaveScript = findViewById(R.id.btnSaveScript)
         btnLoadScript = findViewById(R.id.btnLoadScript)
         btnDeleteScript = findViewById(R.id.btnDeleteScript)
+        btnExportScript = findViewById(R.id.btnExportScript)
+        btnImportScript = findViewById(R.id.btnImportScript)
         tvActionCount = findViewById(R.id.tvActionCount)
         btnAddAction = findViewById(R.id.btnAddAction)
         rvActions = findViewById(R.id.rvActions)
@@ -127,6 +138,8 @@ class MainActivity : AppCompatActivity() {
         btnSaveScript.setOnClickListener { saveScript() }
         btnLoadScript.setOnClickListener { showLoadScriptDialog() }
         btnDeleteScript.setOnClickListener { showDeleteScriptDialog() }
+        btnExportScript.setOnClickListener { exportScript() }
+        btnImportScript.setOnClickListener { showImportScriptDialog() }
         btnAddAction.setOnClickListener { addNewAction() }
     }
 
@@ -357,6 +370,192 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun exportScript() {
+        val actions = FloatingControlService.currentActions
+        if (actions.isEmpty()) {
+            Toast.makeText(this, "📭 目前沒有動作可以匯出", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val name = etScriptName.text.toString().trim().ifEmpty { "unnamed" }
+        val config = ScriptConfig(
+            name = name,
+            actions = actions.toList(),
+            intervalMs = etInterval.text.toString().toLongOrNull() ?: 500L,
+            loopCount = etLoopCount.text.toString().toIntOrNull() ?: 1,
+            loopIntervalMs = etLoopInterval.text.toString().toLongOrNull() ?: 0L,
+            randomOffset = etRandomOffset.text.toString().toIntOrNull() ?: 0,
+            antiDetection = switchAntiDetection.isChecked
+        )
+
+        try {
+            val jsonStr = config.toJson().toString(2)
+            
+            // Copy to clipboard
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
+            clipboard.setPrimaryClip(clip)
+            
+            // Show custom dialog displaying the JSON content
+            val textView = TextView(this).apply {
+                text = jsonStr
+                setTextIsSelectable(true)
+                setPadding(32, 16, 32, 16)
+                textSize = 13f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(getColor(R.color.black))
+            }
+            val scrollView = ScrollView(this).apply {
+                addView(textView)
+            }
+            
+            AlertDialog.Builder(this)
+                .setTitle("📤 匯出腳本「$name」")
+                .setMessage("腳本 JSON 內容已自動複製到您的剪貼簿！\n您可以直接貼上分享給好友或備份。")
+                .setView(scrollView)
+                .setPositiveButton("確定", null)
+                .show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "❌ 匯出失敗: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showImportScriptDialog() {
+        val editText = EditText(this).apply {
+            hint = "請在此處貼上導出的腳本 JSON 內容"
+            setPadding(32, 32, 32, 32)
+            gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 6
+            maxLines = 15
+            setTextColor(getColor(R.color.black))
+            background = getDrawable(R.drawable.edit_text_bg)
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(32, 16, 32, 16)
+            addView(editText)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("📥 匯入腳本")
+            .setView(container)
+            .setPositiveButton("匯入") { dialog, _ ->
+                val inputJson = editText.text.toString().trim()
+                if (inputJson.isEmpty()) {
+                    Toast.makeText(this, "⚠️ 輸入內容不能為空", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                try {
+                    val jsonObject = org.json.JSONObject(inputJson)
+                    val config = ScriptConfig.fromJson(jsonObject)
+                    
+                    // Import into App settings & actions
+                    etScriptName.setText(config.name)
+                    etInterval.setText(config.intervalMs.toString())
+                    etLoopCount.setText(config.loopCount.toString())
+                    etLoopInterval.setText(config.loopIntervalMs.toString())
+                    etRandomOffset.setText(config.randomOffset.toString())
+                    switchAntiDetection.isChecked = config.antiDetection
+                    
+                    FloatingControlService.currentActions.clear()
+                    FloatingControlService.currentActions.addAll(config.actions)
+                    FloatingControlService.configIntervalMs = config.intervalMs
+                    FloatingControlService.configLoopCount = config.loopCount
+                    FloatingControlService.configLoopIntervalMs = config.loopIntervalMs
+                    FloatingControlService.configRandomOffset = config.randomOffset
+                    FloatingControlService.configAntiDetection = config.antiDetection
+
+                    updateActionCountFromService()
+                    FloatingControlService.instance?.refreshUI()
+                    
+                    // Auto-save to repository so it appears in load list
+                    repository.save(config)
+                    
+                    Toast.makeText(this, "✅ 成功匯入並儲存腳本「${config.name}」", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                } catch (e: Exception) {
+                    AlertDialog.Builder(this)
+                        .setTitle("❌ 匯入失敗")
+                        .setMessage("解析腳本格式錯誤，請確保貼上的是完整的 JSON 字串。\n錯誤原因: ${e.message}")
+                        .setPositiveButton("確定", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun vibrate(ms: Long) {
+        val vibrator = getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(ms)
+        }
+    }
+
+    private fun startCoordinatePicker(onPicked: (Float, Float) -> Unit) {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "需要有懸浮視窗權限才能在螢幕上點選選取座標", Toast.LENGTH_SHORT).show()
+            requestOverlayPermission()
+            return
+        }
+
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val pickView = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(80, 0, 0, 0)) // 30% opacity dim screen
+        }
+
+        val guideText = TextView(this).apply {
+            text = "🎯 請點選螢幕任意位置選取座標"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.argb(220, 37, 99, 235)) // Royal Blue background
+            setPadding(48, 24, 48, 24)
+            val params = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+            layoutParams = params
+        }
+        pickView.addView(guideText)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+
+        pickView.setOnTouchListener { v, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                val x = event.rawX
+                val y = event.rawY
+                vibrate(40)
+                try {
+                    wm.removeView(pickView)
+                } catch (_: Exception) {}
+                onPicked(x, y)
+            }
+            true
+        }
+
+        try {
+            wm.addView(pickView, params)
+        } catch (e: Exception) {
+            Toast.makeText(this, "無法顯示選取層: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun deleteAction(position: Int) {
         if (position in FloatingControlService.currentActions.indices) {
             FloatingControlService.currentActions.removeAt(position)
@@ -386,14 +585,18 @@ class MainActivity : AppCompatActivity() {
         val etY2 = dialogView.findViewById<EditText>(R.id.etY2)
         val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
         val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
+        val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
+        val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
+        val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
 
         // Populate initial values
         etDelayAfter.setText(action.delayAfter.toString())
         etDuration.setText(action.duration.toString())
-        etX1.setText(action.x1.toString())
-        etY1.setText(action.y1.toString())
-        etX2.setText(action.x2.toString())
-        etY2.setText(action.y2.toString())
+        etX1.setText(action.x1.toInt().toString())
+        etY1.setText(action.y1.toInt().toString())
+        etX2.setText(action.x2.toInt().toString())
+        etY2.setText(action.y2.toInt().toString())
+        etRemark.setText(action.remark)
 
         // Set type and adjust visibility
         fun updateFieldVisibility(type: ScriptAction.ActionType) {
@@ -441,7 +644,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        AlertDialog.Builder(this)
+        val builder = AlertDialog.Builder(this)
             .setTitle("編輯第 ${position + 1} 個動作")
             .setView(dialogView)
             .setPositiveButton("儲存") { dialog, _ ->
@@ -457,6 +660,7 @@ class MainActivity : AppCompatActivity() {
                 val y2 = etY2.text.toString().toFloatOrNull() ?: y1
                 val duration = etDuration.text.toString().toLongOrNull() ?: 0L
                 val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
+                val remark = etRemark.text.toString().trim()
 
                 val updatedAction = ScriptAction(
                     type = selectedType,
@@ -465,7 +669,8 @@ class MainActivity : AppCompatActivity() {
                     x2 = x2,
                     y2 = y2,
                     duration = duration,
-                    delayAfter = delayAfter
+                    delayAfter = delayAfter,
+                    remark = remark
                 )
 
                 FloatingControlService.currentActions[position] = updatedAction
@@ -475,7 +680,28 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
-            .show()
+
+        val alertDialog = builder.create()
+
+        btnPickStart.setOnClickListener {
+            alertDialog.hide()
+            startCoordinatePicker { x, y ->
+                etX1.setText(x.toInt().toString())
+                etY1.setText(y.toInt().toString())
+                alertDialog.show()
+            }
+        }
+
+        btnPickEnd.setOnClickListener {
+            alertDialog.hide()
+            startCoordinatePicker { x, y ->
+                etX2.setText(x.toInt().toString())
+                etY2.setText(y.toInt().toString())
+                alertDialog.show()
+            }
+        }
+
+        alertDialog.show()
     }
 
     private fun addNewAction() {
@@ -495,6 +721,9 @@ class MainActivity : AppCompatActivity() {
         val etY2 = dialogView.findViewById<EditText>(R.id.etY2)
         val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
         val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
+        val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
+        val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
+        val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
 
         // Populate default values
         etDelayAfter.setText("500")
@@ -538,7 +767,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        AlertDialog.Builder(this)
+        val builder = AlertDialog.Builder(this)
             .setTitle("新增動作")
             .setView(dialogView)
             .setPositiveButton("新增") { dialog, _ ->
@@ -554,6 +783,7 @@ class MainActivity : AppCompatActivity() {
                 val y2 = etY2.text.toString().toFloatOrNull() ?: y1
                 val duration = etDuration.text.toString().toLongOrNull() ?: 0L
                 val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
+                val remark = etRemark.text.toString().trim()
 
                 val newAction = ScriptAction(
                     type = selectedType,
@@ -562,7 +792,8 @@ class MainActivity : AppCompatActivity() {
                     x2 = x2,
                     y2 = y2,
                     duration = duration,
-                    delayAfter = delayAfter
+                    delayAfter = delayAfter,
+                    remark = remark
                 )
 
                 FloatingControlService.currentActions.add(newAction)
@@ -572,7 +803,28 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNegativeButton("取消", null)
-            .show()
+
+        val alertDialog = builder.create()
+
+        btnPickStart.setOnClickListener {
+            alertDialog.hide()
+            startCoordinatePicker { x, y ->
+                etX1.setText(x.toInt().toString())
+                etY1.setText(y.toInt().toString())
+                alertDialog.show()
+            }
+        }
+
+        btnPickEnd.setOnClickListener {
+            alertDialog.hide()
+            startCoordinatePicker { x, y ->
+                etX2.setText(x.toInt().toString())
+                etY2.setText(y.toInt().toString())
+                alertDialog.show()
+            }
+        }
+
+        alertDialog.show()
     }
 
     private fun setupConfigSync() {

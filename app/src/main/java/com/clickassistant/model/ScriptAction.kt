@@ -13,7 +13,8 @@ data class ScriptAction(
     val x2: Float = x1,
     val y2: Float = y1,
     val duration: Long = 0L,       // 滑動用：持續時間 (ms)
-    val delayAfter: Long = 0L      // 執行後等待 (ms)
+    val delayAfter: Long = 0L,     // 執行後等待 (ms)
+    val remark: String = ""        // 步驟備忘
 ) {
     enum class ActionType {
         CLICK,
@@ -29,6 +30,7 @@ data class ScriptAction(
         put("y2", y2.toDouble())
         put("duration", duration)
         put("delayAfter", delayAfter)
+        put("remark", remark)
     }
 
     companion object {
@@ -41,7 +43,8 @@ data class ScriptAction(
                 x2 = json.getDouble("x2").toFloat(),
                 y2 = json.getDouble("y2").toFloat(),
                 duration = json.getLong("duration"),
-                delayAfter = json.getLong("delayAfter")
+                delayAfter = json.getLong("delayAfter"),
+                remark = json.optString("remark", "")
             )
         }
 

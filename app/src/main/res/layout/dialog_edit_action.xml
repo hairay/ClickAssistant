@@ -56,58 +56,73 @@
             android:id="@+id/layoutStartPoint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:layout_marginBottom="12dp">
 
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:layout_marginEnd="8dp">
+                android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="起點 X 座標"
-                    android:textSize="12sp"
-                    android:textColor="@color/gray"/>
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:layout_marginEnd="8dp">
 
-                <EditText
-                    android:id="@+id/etX1"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:inputType="numberDecimal"
-                    android:textColor="@color/black"
-                    android:background="@drawable/edit_text_bg"
-                    android:paddingHorizontal="8dp"
-                    android:layout_marginTop="4dp"/>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="起點 X 座標"
+                        android:textSize="12sp"
+                        android:textColor="@color/gray"/>
+
+                    <EditText
+                        android:id="@+id/etX1"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="numberDecimal"
+                        android:textColor="@color/black"
+                        android:background="@drawable/edit_text_bg"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginTop="4dp"/>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:layout_marginStart="8dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="起點 Y 座標"
+                        android:textSize="12sp"
+                        android:textColor="@color/gray"/>
+
+                    <EditText
+                        android:id="@+id/etY1"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="numberDecimal"
+                        android:textColor="@color/black"
+                        android:background="@drawable/edit_text_bg"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginTop="4dp"/>
+                </LinearLayout>
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="0dp"
+            <Button
+                android:id="@+id/btnPickStart"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:layout_marginStart="8dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="起點 Y 座標"
-                    android:textSize="12sp"
-                    android:textColor="@color/gray"/>
-
-                <EditText
-                    android:id="@+id/etY1"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:inputType="numberDecimal"
-                    android:textColor="@color/black"
-                    android:background="@drawable/edit_text_bg"
-                    android:paddingHorizontal="8dp"
-                    android:layout_marginTop="4dp"/>
-            </LinearLayout>
+                android:text="🎯 點選螢幕取得起點座標"
+                android:layout_marginTop="8dp"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:textColor="@color/blue" />
         </LinearLayout>
 
         <!-- 終點座標 X2, Y2 (僅限滑動) -->
@@ -115,58 +130,73 @@
             android:id="@+id/layoutEndPoint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:layout_marginBottom="12dp">
 
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:layout_marginEnd="8dp">
+                android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="終點 X 座標"
-                    android:textSize="12sp"
-                    android:textColor="@color/gray"/>
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:layout_marginEnd="8dp">
 
-                <EditText
-                    android:id="@+id/etX2"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:inputType="numberDecimal"
-                    android:textColor="@color/black"
-                    android:background="@drawable/edit_text_bg"
-                    android:paddingHorizontal="8dp"
-                    android:layout_marginTop="4dp"/>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="終點 X 座標"
+                        android:textSize="12sp"
+                        android:textColor="@color/gray"/>
+
+                    <EditText
+                        android:id="@+id/etX2"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="numberDecimal"
+                        android:textColor="@color/black"
+                        android:background="@drawable/edit_text_bg"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginTop="4dp"/>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:layout_marginStart="8dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="終點 Y 座標"
+                        android:textSize="12sp"
+                        android:textColor="@color/gray"/>
+
+                    <EditText
+                        android:id="@+id/etY2"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:inputType="numberDecimal"
+                        android:textColor="@color/black"
+                        android:background="@drawable/edit_text_bg"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginTop="4dp"/>
+                </LinearLayout>
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="0dp"
+            <Button
+                android:id="@+id/btnPickEnd"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:layout_marginStart="8dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="終點 Y 座標"
-                    android:textSize="12sp"
-                    android:textColor="@color/gray"/>
-
-                <EditText
-                    android:id="@+id/etY2"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:inputType="numberDecimal"
-                    android:textColor="@color/black"
-                    android:background="@drawable/edit_text_bg"
-                    android:paddingHorizontal="8dp"
-                    android:layout_marginTop="4dp"/>
-            </LinearLayout>
+                android:text="🎯 點選螢幕取得終點座標"
+                android:layout_marginTop="8dp"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:textColor="@color/blue" />
         </LinearLayout>
 
         <!-- 持續時間 / 延遲 -->
@@ -230,6 +260,32 @@
                     android:paddingHorizontal="8dp"
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
+        </LinearLayout>
+
+        <!-- 步驟備註 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="步驟備忘 (選填)"
+                android:textSize="12sp"
+                android:textColor="@color/gray"/>
+
+            <EditText
+                android:id="@+id/etRemark"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:inputType="text"
+                android:hint="例如：點擊確認、等待加載"
+                android:textColor="@color/black"
+                android:background="@drawable/edit_text_bg"
+                android:paddingHorizontal="8dp"
+                android:layout_marginTop="4dp"/>
         </LinearLayout>
 
     </LinearLayout>
