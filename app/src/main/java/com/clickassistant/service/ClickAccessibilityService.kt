@@ -1,0 +1,275 @@
+package com.clickassistant.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.PointF
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
+import com.clickassistant.model.ScriptAction
+import kotlinx.coroutines.*
+import kotlin.math.max
+import kotlin.random.Random
+
+/**
+ * 無障礙服務 — 實際執行手勢點擊的核心引擎
+ */
+class ClickAccessibilityService : AccessibilityService() {
+
+    private var playbackJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var uiHandler: Handler? = null
+
+    @Volatile
+    var isPlaying = false
+        private set
+
+    @Volatile
+    var isPaused = false
+        private set
+
+    var onProgress: ((currentStep: Int, totalSteps: Int, currentLoop: Int, totalLoops: Int) -> Unit)? = null
+    var onFinished: (() -> Unit)? = null
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {
+        stopPlayback()
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        ClickAccessibilityServiceManager.instance = this
+        uiHandler = Handler(Looper.getMainLooper())
+        Log.d("ClickAssistant", "=== 無障礙服務已連線 ===")
+    }
+
+    override fun onDestroy() {
+        stopPlayback()
+        scope.cancel()
+        ClickAccessibilityServiceManager.instance = null
+        super.onDestroy()
+    }
+
+    fun getScreenSize(): PointF {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val metrics = DisplayMetrics()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.defaultDisplay.getRealMetrics(metrics)
+        } else {
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+        }
+        return PointF(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
+    }
+
+    /**
+     * 播放一組動作
+     */
+    fun playActions(
+        actions: List<ScriptAction>,
+        intervalMs: Long = 500L,
+        loopCount: Int = 1,
+        loopIntervalMs: Long = 0L,
+        randomOffset: Int = 0,
+        antiDetection: Boolean = false
+    ) {
+        if (actions.isEmpty()) {
+            showToast("沒有動作可播放")
+            return
+        }
+
+        stopPlayback()
+
+        // 預先計算隨機偏移（同一動作在各輪使用相同偏移，避免跨輪位置跳動）
+        val offsets = if (randomOffset > 0)
+            actions.map { Random.nextInt(-randomOffset, randomOffset + 1) }
+        else
+            List(actions.size) { 0 }
+
+        Log.d("ClickAssistant", "playActions: ${actions.size} 個動作, ${loopCount} 次, interval=${intervalMs}ms, loopInterval=${loopIntervalMs}ms")
+        showToast("播放開始：${actions.size} 個動作")
+
+        isPlaying = true
+        isPaused = false
+
+        playbackJob = scope.launch {
+            try {
+                var loop = 0
+                val maxLoops = if (loopCount <= 0) Int.MAX_VALUE else loopCount
+
+                while (loop < maxLoops && isPlaying) {
+                    Log.d("ClickAssistant", "第 ${loop + 1} 輪")
+                    for ((index, action) in actions.withIndex()) {
+                        if (!isPlaying) break
+
+                        // 暫停檢查
+                        while (isPaused && isPlaying) {
+                            delay(200)
+                        }
+                        if (!isPlaying) break
+
+                        Log.d("ClickAssistant", "執行動作 $index: ${action.type} (${action.x1}, ${action.y1})")
+
+                        if (action.type == ScriptAction.ActionType.WAIT) {
+                            if (action.duration > 0) delay(action.duration)
+                        } else {
+                            // 在主執行緒執行手勢
+                            withContext(Dispatchers.Main) {
+                                executeAction(action, offsets[index])
+                            }
+                        }
+
+                        // 動作後等待 — 取錄製時間差與設定間隔的最大值，不疊加
+                        // 判斷是否為整個播放的最後一個動作（如果是最後一輪的最後一個動作，則不套用間隔限制）
+                        val isLastActionOfLastLoop = (index == actions.size - 1) && (loopCount > 0 && loop == loopCount - 1)
+                        val waitMs = if (!isLastActionOfLastLoop) {
+                            if (index == actions.size - 1) {
+                                // 跨輪等待時間（使用每輪間隔，若為 0 則使用一般點擊間隔）
+                                val base = max(action.delayAfter, if (loopIntervalMs > 0) loopIntervalMs else intervalMs)
+                                if (antiDetection) {
+                                    val jitter = (base * 0.2).toLong()
+                                    base + Random.nextLong(-jitter, jitter + 1)
+                                } else {
+                                    base
+                                }
+                            } else {
+                                // 一般動作間隔
+                                val base = max(action.delayAfter, intervalMs)
+                                if (antiDetection) {
+                                    val jitter = (base * 0.2).toLong()
+                                    base + Random.nextLong(-jitter, jitter + 1)
+                                } else {
+                                    base
+                                }
+                            }
+                        } else {
+                            action.delayAfter
+                        }
+                        if (waitMs > 0) delay(waitMs)
+
+                        withContext(Dispatchers.Main) {
+                            onProgress?.invoke(index + 1, actions.size, loop + 1, maxLoops)
+                        }
+                    }
+                    loop++
+                }
+
+                Log.d("ClickAssistant", "播放正常結束")
+            } catch (e: CancellationException) {
+                Log.d("ClickAssistant", "播放已取消")
+                throw e
+            } catch (e: Exception) {
+                Log.e("ClickAssistant", "播放錯誤", e)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@ClickAccessibilityService,
+                        "播放錯誤：${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                isPlaying = false
+                withContext(Dispatchers.Main) {
+                    onFinished?.invoke()
+                }
+                Log.d("ClickAssistant", "播放結束，isPlaying=false")
+            }
+        }
+    }
+
+    fun pausePlayback() { isPaused = true }
+    fun resumePlayback() { isPaused = false }
+
+    fun stopPlayback() {
+        isPlaying = false
+        isPaused = false
+        playbackJob?.cancel()
+        playbackJob = null
+        onProgress?.invoke(0, 0, 0, 0)
+    }
+
+    private fun executeAction(action: ScriptAction, offset: Int) {
+
+        when (action.type) {
+            ScriptAction.ActionType.CLICK -> {
+                performClickGesture(action.x1 + offset, action.y1 + offset)
+            }
+            ScriptAction.ActionType.SWIPE -> {
+                val x1 = action.x1 + offset
+                val y1 = action.y1 + offset
+                val x2 = (action.x2 ?: x1) + offset
+                val y2 = (action.y2 ?: y1) + offset
+                performSwipeGesture(x1, y1, x2, y2, max(action.duration, 100L))
+            }
+            ScriptAction.ActionType.WAIT -> { /* handled by caller */ }
+        }
+    }
+
+    /**
+     * 點擊手勢 — 使用完整路徑確保有效
+     */
+    private fun performClickGesture(x: Float, y: Float) {
+        try {
+            val path = Path().apply {
+                moveTo(x, y)
+                lineTo(x + 1f, y + 1f)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0, 100L)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+
+            Log.d("ClickAssistant", "dispatchGesture click ($x, $y)")
+            val result = dispatchGesture(gesture, null, mainHandler)
+            Log.d("ClickAssistant", "dispatchGesture result: $result")
+            if (!result) {
+                Log.w("ClickAssistant", "dispatchGesture 回傳 false")
+                showToast("手勢失敗 ($x, $y)")
+            }
+        } catch (e: Exception) {
+            Log.e("ClickAssistant", "performClickGesture 錯誤", e)
+        }
+    }
+
+    /**
+     * 滑動手勢
+     */
+    private fun performSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+        try {
+            val path = Path().apply {
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0, duration)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+
+            Log.d("ClickAssistant", "dispatchGesture swipe ($x1,$y1)->($x2,$y2)")
+            val result = dispatchGesture(gesture, null, mainHandler)
+            if (!result) {
+                Log.w("ClickAssistant", "dispatchGesture swipe 回傳 false")
+            }
+        } catch (e: Exception) {
+            Log.e("ClickAssistant", "performSwipeGesture 錯誤", e)
+        }
+    }
+
+    private fun showToast(text: String) {
+        uiHandler?.post {
+            try {
+                Toast.makeText(this@ClickAccessibilityService, text, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Log.e("ClickAssistant", "Toast 失敗", e)
+            }
+        }
+    }
+}

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">點擊助手</string>
+
+    <!-- 主畫面 -->
+    <string name="service_status">輔助服務狀態</string>
+    <string name="service_not_running">未啟用</string>
+    <string name="service_running">已啟用</string>
+    <string name="overlay_permission">懸浮視窗權限</string>
+    <string name="overlay_not_granted">未授予</string>
+    <string name="overlay_granted">已授予</string>
+    <string name="start_floating">開啟懸浮控制欄</string>
+    <string name="stop_floating">關閉懸浮控制欄</string>
+
+    <!-- 設定區 -->
+    <string name="settings_title">腳本設定</string>
+    <string name="interval_label">點擊間隔 (毫秒)</string>
+    <string name="loop_count_label">迴圈次數 (0 = 無限)</string>
+    <string name="loop_interval_label">每輪間隔時間 (毫秒)</string>
+    <string name="random_position_label">隨機位置偏移 (像素)</string>
+    <string name="anti_detection_label">反偵測模式</string>
+    <string name="anti_detection_desc">每次點擊前加入微小延遲變化</string>
+
+    <!-- 腳本管理 -->
+    <string name="script_name_label">腳本名稱</string>
+    <string name="save_script">儲存腳本</string>
+    <string name="load_script">載入腳本</string>
+    <string name="add_action">新增動作</string>
+
+    <!-- 懸浮控制欄 -->
+    <string name="floating_play">播放</string>
+    <string name="floating_pause">暫停</string>
+    <string name="floating_record">錄製</string>
+    <string name="floating_stop">停止</string>
+    <string name="floating_add">新增點擊</string>
+    <string name="floating_clear">清除</string>
+
+    <!-- 動作類型 -->
+    <string name="action_click">點擊</string>
+    <string name="action_swipe">滑動</string>
+    <string name="action_wait">等待</string>
+
+    <!-- 訊息 -->
+    <string name="toast_no_actions">尚無動作，請先錄製或新增</string>
+    <string name="toast_script_saved">腳本已儲存</string>
+    <string name="toast_script_loaded">腳本已載入</string>
+    <string name="toast_permission_required">請先授予懸浮視窗權限</string>
+    <string name="toast_service_required">請先啟用輔助服務</string>
+    <string name="toast_recording">正在錄製…</string>
+    <string name="toast_playing">正在播放…</string>
+    <string name="toast_paused">已暫停</string>
+</resources>
