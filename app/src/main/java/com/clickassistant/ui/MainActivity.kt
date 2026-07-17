@@ -62,6 +62,17 @@ class MainActivity : AppCompatActivity() {
         repository = ScriptRepository(this)
         initViews()
         setupListeners()
+        autoLoadDefaultScript()
+    }
+
+    private fun autoLoadDefaultScript() {
+        if (FloatingControlService.currentActions.isEmpty()) {
+            val names = repository.listNames()
+            if (names.isNotEmpty()) {
+                val targetName = if (names.contains("default")) "default" else names.first()
+                loadScript(targetName)
+            }
+        }
     }
 
     override fun onDestroy() {
