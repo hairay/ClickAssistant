@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
+    <!-- Brand colors -->
+    <color name="purple_200">#FF93C5FD</color> <!-- Light blue for variant -->
+    <color name="purple_500">#FF2563EB</color> <!-- Premium Royal Blue -->
+    <color name="purple_700">#FF1D4ED8</color> <!-- Premium Dark Blue -->
+    <color name="teal_200">#FF38BDF8</color> <!-- Premium Light Cyan -->
+    <color name="teal_700">#FF0369A1</color> <!-- Premium Dark Cyan -->
+    
+    <!-- Standard colors -->
+    <color name="black">#FF0F172A</color> <!-- Slate 900 (Much softer and more premium than pure black) -->
     <color name="white">#FFFFFFFF</color>
-    <color name="gray">#888888</color>
-    <color name="light_gray">#F5F5F5</color>
-    <color name="red">#FF5252</color>
-    <color name="green">#4CAF50</color>
-    <color name="blue">#2196F3</color>
-    <color name="orange">#FF9800</color>
-    <color name="overlay_bg">#DD333333</color>
+    <color name="gray">#FF576880</color> <!-- Slate 600 (Highly readable dark gray, excellent contrast!) -->
+    <color name="light_gray">#FFF1F5F9</color> <!-- Slate 100 (Clean, modern light background) -->
+    
+    <!-- Status colors -->
+    <color name="red">#FFEF4444</color> <!-- Coral Red -->
+    <color name="green">#FF10B981</color> <!-- Emerald Green -->
+    <color name="blue">#FF2563EB</color> <!-- Royal Blue -->
+    <color name="orange">#FFF59E0B</color> <!-- Amber Orange -->
+    
+    <color name="overlay_bg">#EE1E293B</color> <!-- Semi-transparent Slate 800 -->
 </resources>
