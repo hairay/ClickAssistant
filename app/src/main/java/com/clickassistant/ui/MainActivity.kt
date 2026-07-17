@@ -138,6 +138,10 @@ class MainActivity : AppCompatActivity() {
         tvServiceStatus.setTextColor(getColor(if (running) R.color.green else R.color.red))
     }
 
+    fun updateServiceStatusPublic() {
+        updateServiceStatus()
+    }
+
     private fun updateOverlayStatus() {
         val granted = Settings.canDrawOverlays(this)
         tvOverlayStatus.text = if (granted) "✅ 已授予" else "❌ 未授予"

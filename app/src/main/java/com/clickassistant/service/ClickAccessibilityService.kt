@@ -13,6 +13,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import com.clickassistant.model.ScriptAction
+import com.clickassistant.ui.MainActivity
 import kotlinx.coroutines.*
 import kotlin.math.max
 import kotlin.random.Random
@@ -49,12 +50,18 @@ class ClickAccessibilityService : AccessibilityService() {
         ClickAccessibilityServiceManager.instance = this
         uiHandler = Handler(Looper.getMainLooper())
         Log.d("ClickAssistant", "=== 無障礙服務已連線 ===")
+        MainActivity.instance?.runOnUiThread {
+            MainActivity.instance?.updateServiceStatusPublic()
+        }
     }
 
     override fun onDestroy() {
         stopPlayback()
         scope.cancel()
         ClickAccessibilityServiceManager.instance = null
+        MainActivity.instance?.runOnUiThread {
+            MainActivity.instance?.updateServiceStatusPublic()
+        }
         super.onDestroy()
     }
 
