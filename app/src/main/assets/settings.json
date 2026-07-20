@@ -1,0 +1,34 @@
+{
+  "appName": "ClickAssistant",
+  "appVersion": "1.0.0",
+  "defaultSettings": {
+    "intervalMs": 500,
+    "loopCount": 1,
+    "loopIntervalMs": 0,
+    "randomOffset": 0,
+    "antiDetection": false,
+    "autoLoadDefaultScript": true,
+    "language": "zh-TW"
+  },
+  "accessibilityConfig": {
+    "serviceName": "com.clickassistant.service.ClickAccessibilityService",
+    "canPerformGestures": true,
+    "canRetrieveWindowContent": true
+  },
+  "defaultScript": {
+    "name": "default",
+    "actions": [
+      {
+        "type": "CLICK",
+        "x1": 540.0,
+        "y1": 960.0,
+        "x1Expr": "540",
+        "y1Expr": "960",
+        "delayAfter": 500,
+        "remark": "預設點擊螢幕中央",
+        "runCondition": "EVERY_RUN",
+        "repeatCount": 1
+      }
+    ]
+  }
+}
