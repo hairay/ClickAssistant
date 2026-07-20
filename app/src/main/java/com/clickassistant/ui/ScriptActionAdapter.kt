@@ -47,6 +47,21 @@ class ScriptActionAdapter(
                 holder.tvActionDetails.text = "持續時間: ${action.duration}ms"
                 "等待 (WAIT)"
             }
+            ScriptAction.ActionType.CONDITION -> {
+                val matchDesc = when (action.onMatchAction) {
+                    com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET -> "命中: 點擊目標"
+                    com.clickassistant.model.MatchResultAction.GOTO_STEP -> "命中: 跳至第${action.onMatchGotoStep}步"
+                    com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> "命中: 停止"
+                    com.clickassistant.model.MatchResultAction.CONTINUE -> "命中: 繼續"
+                }
+                val missDesc = when (action.onMissAction) {
+                    com.clickassistant.model.MatchResultAction.GOTO_STEP -> "未命中: 跳至第${action.onMissGotoStep}步"
+                    com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> "未命中: 停止"
+                    else -> "未命中: 繼續"
+                }
+                holder.tvActionDetails.text = "搜尋「${action.targetText}」 ➔ $matchDesc | $missDesc"
+                "🔍 條件判斷 (IF)"
+            }
         }
 
         val condTag = when (action.runCondition) {

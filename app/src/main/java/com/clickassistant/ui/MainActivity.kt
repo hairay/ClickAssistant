@@ -586,13 +586,33 @@ class MainActivity : AppCompatActivity() {
         val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
         val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
         val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
+
         val rgRunCondition = dialogView.findViewById<RadioGroup>(R.id.rgRunCondition)
         val rbRunEvery = dialogView.findViewById<RadioButton>(R.id.rbRunEvery)
         val rbRunFirst = dialogView.findViewById<RadioButton>(R.id.rbRunFirst)
         val rbRunLast = dialogView.findViewById<RadioButton>(R.id.rbRunLast)
         val etRepeatCount = dialogView.findViewById<EditText>(R.id.etRepeatCount)
+
         val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
         val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
+
+        val rbCondition = dialogView.findViewById<RadioButton>(R.id.rbCondition)
+        val layoutConditionSettings = dialogView.findViewById<View>(R.id.layoutConditionSettings)
+        val etTargetText = dialogView.findViewById<EditText>(R.id.etTargetText)
+        val rgOnMatchAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMatchAction)
+        val rbMatchClick = dialogView.findViewById<RadioButton>(R.id.rbMatchClick)
+        val rbMatchGoto = dialogView.findViewById<RadioButton>(R.id.rbMatchGoto)
+        val rbMatchStop = dialogView.findViewById<RadioButton>(R.id.rbMatchStop)
+        val rbMatchContinue = dialogView.findViewById<RadioButton>(R.id.rbMatchContinue)
+        val layoutMatchGoto = dialogView.findViewById<View>(R.id.layoutMatchGoto)
+        val etMatchGotoStep = dialogView.findViewById<EditText>(R.id.etMatchGotoStep)
+
+        val rgOnMissAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMissAction)
+        val rbMissContinue = dialogView.findViewById<RadioButton>(R.id.rbMissContinue)
+        val rbMissGoto = dialogView.findViewById<RadioButton>(R.id.rbMissGoto)
+        val rbMissStop = dialogView.findViewById<RadioButton>(R.id.rbMissStop)
+        val layoutMissGoto = dialogView.findViewById<View>(R.id.layoutMissGoto)
+        val etMissGotoStep = dialogView.findViewById<EditText>(R.id.etMissGotoStep)
 
         // Populate initial values
         etDelayAfter.setText(action.delayAfter.toString())
@@ -603,10 +623,40 @@ class MainActivity : AppCompatActivity() {
         etY2.setText(action.y2.toInt().toString())
         etRemark.setText(action.remark)
         etRepeatCount.setText(action.repeatCount.toString())
+        etTargetText.setText(action.targetText)
+        etMatchGotoStep.setText(action.onMatchGotoStep.toString())
+        etMissGotoStep.setText(action.onMissGotoStep.toString())
+
         when (action.runCondition) {
             com.clickassistant.model.RunCondition.EVERY_RUN -> rbRunEvery.isChecked = true
             com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> rbRunFirst.isChecked = true
             com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> rbRunLast.isChecked = true
+        }
+
+        when (action.onMatchAction) {
+            com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET -> rbMatchClick.isChecked = true
+            com.clickassistant.model.MatchResultAction.GOTO_STEP -> {
+                rbMatchGoto.isChecked = true
+                layoutMatchGoto.visibility = View.VISIBLE
+            }
+            com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> rbMatchStop.isChecked = true
+            com.clickassistant.model.MatchResultAction.CONTINUE -> rbMatchContinue.isChecked = true
+        }
+
+        when (action.onMissAction) {
+            com.clickassistant.model.MatchResultAction.GOTO_STEP -> {
+                rbMissGoto.isChecked = true
+                layoutMissGoto.visibility = View.VISIBLE
+            }
+            com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> rbMissStop.isChecked = true
+            else -> rbMissContinue.isChecked = true
+        }
+
+        rgOnMatchAction.setOnCheckedChangeListener { _, checkedId ->
+            layoutMatchGoto.visibility = if (checkedId == R.id.rbMatchGoto) View.VISIBLE else View.GONE
+        }
+        rgOnMissAction.setOnCheckedChangeListener { _, checkedId ->
+            layoutMissGoto.visibility = if (checkedId == R.id.rbMissGoto) View.VISIBLE else View.GONE
         }
 
         // Set type and adjust visibility
@@ -616,18 +666,27 @@ class MainActivity : AppCompatActivity() {
                     layoutStartPoint.visibility = View.VISIBLE
                     layoutEndPoint.visibility = View.GONE
                     layoutDuration.visibility = View.GONE
+                    layoutConditionSettings.visibility = View.GONE
                 }
                 ScriptAction.ActionType.SWIPE -> {
                     layoutStartPoint.visibility = View.VISIBLE
                     layoutEndPoint.visibility = View.VISIBLE
                     layoutDuration.visibility = View.VISIBLE
+                    layoutConditionSettings.visibility = View.GONE
                     tvDurationLabel.text = "滑動時間 (毫秒)"
                 }
                 ScriptAction.ActionType.WAIT -> {
                     layoutStartPoint.visibility = View.GONE
                     layoutEndPoint.visibility = View.GONE
                     layoutDuration.visibility = View.VISIBLE
+                    layoutConditionSettings.visibility = View.GONE
                     tvDurationLabel.text = "等待時間 (毫秒)"
+                }
+                ScriptAction.ActionType.CONDITION -> {
+                    layoutStartPoint.visibility = View.GONE
+                    layoutEndPoint.visibility = View.GONE
+                    layoutDuration.visibility = View.GONE
+                    layoutConditionSettings.visibility = View.VISIBLE
                 }
             }
         }
@@ -645,6 +704,10 @@ class MainActivity : AppCompatActivity() {
                 rbWait.isChecked = true
                 updateFieldVisibility(ScriptAction.ActionType.WAIT)
             }
+            ScriptAction.ActionType.CONDITION -> {
+                rbCondition.isChecked = true
+                updateFieldVisibility(ScriptAction.ActionType.CONDITION)
+            }
         }
 
         rgActionType.setOnCheckedChangeListener { _, checkedId ->
@@ -652,6 +715,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.rbClick -> updateFieldVisibility(ScriptAction.ActionType.CLICK)
                 R.id.rbSwipe -> updateFieldVisibility(ScriptAction.ActionType.SWIPE)
                 R.id.rbWait -> updateFieldVisibility(ScriptAction.ActionType.WAIT)
+                R.id.rbCondition -> updateFieldVisibility(ScriptAction.ActionType.CONDITION)
             }
         }
 
@@ -662,7 +726,9 @@ class MainActivity : AppCompatActivity() {
                 val selectedType = when (rgActionType.checkedRadioButtonId) {
                     R.id.rbClick -> ScriptAction.ActionType.CLICK
                     R.id.rbSwipe -> ScriptAction.ActionType.SWIPE
-                    else -> ScriptAction.ActionType.WAIT
+                    R.id.rbWait -> ScriptAction.ActionType.WAIT
+                    R.id.rbCondition -> ScriptAction.ActionType.CONDITION
+                    else -> ScriptAction.ActionType.CLICK
                 }
 
                 val x1 = etX1.text.toString().toFloatOrNull() ?: 0f
@@ -679,6 +745,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
 
+                val onMatchAct = when (rgOnMatchAction.checkedRadioButtonId) {
+                    R.id.rbMatchGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
+                    R.id.rbMatchStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
+                    R.id.rbMatchContinue -> com.clickassistant.model.MatchResultAction.CONTINUE
+                    else -> com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET
+                }
+
+                val onMissAct = when (rgOnMissAction.checkedRadioButtonId) {
+                    R.id.rbMissGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
+                    R.id.rbMissStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
+                    else -> com.clickassistant.model.MatchResultAction.CONTINUE
+                }
+
                 val updatedAction = ScriptAction(
                     type = selectedType,
                     x1 = x1,
@@ -689,7 +768,12 @@ class MainActivity : AppCompatActivity() {
                     delayAfter = delayAfter,
                     remark = remark,
                     runCondition = selectedRunCondition,
-                    repeatCount = repeatCount
+                    repeatCount = repeatCount,
+                    targetText = etTargetText.text.toString().trim(),
+                    onMatchAction = onMatchAct,
+                    onMatchGotoStep = etMatchGotoStep.text.toString().toIntOrNull() ?: 1,
+                    onMissAction = onMissAct,
+                    onMissGotoStep = etMissGotoStep.text.toString().toIntOrNull() ?: 1
                 )
 
                 FloatingControlService.currentActions[position] = updatedAction
@@ -744,6 +828,25 @@ class MainActivity : AppCompatActivity() {
         val rgRunCondition = dialogView.findViewById<RadioGroup>(R.id.rgRunCondition)
         val rbRunEvery = dialogView.findViewById<RadioButton>(R.id.rbRunEvery)
         val etRepeatCount = dialogView.findViewById<EditText>(R.id.etRepeatCount)
+
+        val rbCondition = dialogView.findViewById<RadioButton>(R.id.rbCondition)
+        val layoutConditionSettings = dialogView.findViewById<View>(R.id.layoutConditionSettings)
+        val etTargetText = dialogView.findViewById<EditText>(R.id.etTargetText)
+        val rgOnMatchAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMatchAction)
+        val rbMatchClick = dialogView.findViewById<RadioButton>(R.id.rbMatchClick)
+        val rbMatchGoto = dialogView.findViewById<RadioButton>(R.id.rbMatchGoto)
+        val rbMatchStop = dialogView.findViewById<RadioButton>(R.id.rbMatchStop)
+        val rbMatchContinue = dialogView.findViewById<RadioButton>(R.id.rbMatchContinue)
+        val layoutMatchGoto = dialogView.findViewById<View>(R.id.layoutMatchGoto)
+        val etMatchGotoStep = dialogView.findViewById<EditText>(R.id.etMatchGotoStep)
+
+        val rgOnMissAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMissAction)
+        val rbMissContinue = dialogView.findViewById<RadioButton>(R.id.rbMissContinue)
+        val rbMissGoto = dialogView.findViewById<RadioButton>(R.id.rbMissGoto)
+        val rbMissStop = dialogView.findViewById<RadioButton>(R.id.rbMissStop)
+        val layoutMissGoto = dialogView.findViewById<View>(R.id.layoutMissGoto)
+        val etMissGotoStep = dialogView.findViewById<EditText>(R.id.etMissGotoStep)
+
         val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
         val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
 
@@ -756,6 +859,17 @@ class MainActivity : AppCompatActivity() {
         etY2.setText("960")
         rbRunEvery.isChecked = true
         etRepeatCount.setText("1")
+        rbMatchClick.isChecked = true
+        rbMissContinue.isChecked = true
+        etMatchGotoStep.setText("1")
+        etMissGotoStep.setText("1")
+
+        rgOnMatchAction.setOnCheckedChangeListener { _, checkedId ->
+            layoutMatchGoto.visibility = if (checkedId == R.id.rbMatchGoto) View.VISIBLE else View.GONE
+        }
+        rgOnMissAction.setOnCheckedChangeListener { _, checkedId ->
+            layoutMissGoto.visibility = if (checkedId == R.id.rbMissGoto) View.VISIBLE else View.GONE
+        }
 
         fun updateFieldVisibility(type: ScriptAction.ActionType) {
             when (type) {
@@ -763,18 +877,27 @@ class MainActivity : AppCompatActivity() {
                     layoutStartPoint.visibility = View.VISIBLE
                     layoutEndPoint.visibility = View.GONE
                     layoutDuration.visibility = View.GONE
+                    layoutConditionSettings.visibility = View.GONE
                 }
                 ScriptAction.ActionType.SWIPE -> {
                     layoutStartPoint.visibility = View.VISIBLE
                     layoutEndPoint.visibility = View.VISIBLE
                     layoutDuration.visibility = View.VISIBLE
+                    layoutConditionSettings.visibility = View.GONE
                     tvDurationLabel.text = "滑動時間 (毫秒)"
                 }
                 ScriptAction.ActionType.WAIT -> {
                     layoutStartPoint.visibility = View.GONE
                     layoutEndPoint.visibility = View.GONE
                     layoutDuration.visibility = View.VISIBLE
+                    layoutConditionSettings.visibility = View.GONE
                     tvDurationLabel.text = "等待時間 (毫秒)"
+                }
+                ScriptAction.ActionType.CONDITION -> {
+                    layoutStartPoint.visibility = View.GONE
+                    layoutEndPoint.visibility = View.GONE
+                    layoutDuration.visibility = View.GONE
+                    layoutConditionSettings.visibility = View.VISIBLE
                 }
             }
         }
@@ -788,6 +911,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.rbClick -> updateFieldVisibility(ScriptAction.ActionType.CLICK)
                 R.id.rbSwipe -> updateFieldVisibility(ScriptAction.ActionType.SWIPE)
                 R.id.rbWait -> updateFieldVisibility(ScriptAction.ActionType.WAIT)
+                R.id.rbCondition -> updateFieldVisibility(ScriptAction.ActionType.CONDITION)
             }
         }
 
@@ -798,7 +922,9 @@ class MainActivity : AppCompatActivity() {
                 val selectedType = when (rgActionType.checkedRadioButtonId) {
                     R.id.rbClick -> ScriptAction.ActionType.CLICK
                     R.id.rbSwipe -> ScriptAction.ActionType.SWIPE
-                    else -> ScriptAction.ActionType.WAIT
+                    R.id.rbWait -> ScriptAction.ActionType.WAIT
+                    R.id.rbCondition -> ScriptAction.ActionType.CONDITION
+                    else -> ScriptAction.ActionType.CLICK
                 }
 
                 val x1 = etX1.text.toString().toFloatOrNull() ?: 0f
@@ -815,6 +941,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
 
+                val onMatchAct = when (rgOnMatchAction.checkedRadioButtonId) {
+                    R.id.rbMatchGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
+                    R.id.rbMatchStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
+                    R.id.rbMatchContinue -> com.clickassistant.model.MatchResultAction.CONTINUE
+                    else -> com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET
+                }
+
+                val onMissAct = when (rgOnMissAction.checkedRadioButtonId) {
+                    R.id.rbMissGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
+                    R.id.rbMissStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
+                    else -> com.clickassistant.model.MatchResultAction.CONTINUE
+                }
+
                 val newAction = ScriptAction(
                     type = selectedType,
                     x1 = x1,
@@ -825,7 +964,12 @@ class MainActivity : AppCompatActivity() {
                     delayAfter = delayAfter,
                     remark = remark,
                     runCondition = selectedRunCondition,
-                    repeatCount = repeatCount
+                    repeatCount = repeatCount,
+                    targetText = etTargetText.text.toString().trim(),
+                    onMatchAction = onMatchAct,
+                    onMatchGotoStep = etMatchGotoStep.text.toString().toIntOrNull() ?: 1,
+                    onMissAction = onMissAct,
+                    onMissGotoStep = etMissGotoStep.text.toString().toIntOrNull() ?: 1
                 )
 
                 FloatingControlService.currentActions.add(newAction)

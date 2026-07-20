@@ -49,7 +49,192 @@
                 android:layout_weight="1"
                 android:textColor="@color/black"
                 android:text="等待"/>
+
+            <RadioButton
+                android:id="@+id/rbCondition"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1.3"
+                android:textColor="@color/black"
+                android:text="🔍 條件判斷"/>
         </RadioGroup>
+
+        <!-- 條件判斷設定 (僅在選擇條件判斷時顯示) -->
+        <LinearLayout
+            android:id="@+id/layoutConditionSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="搜尋目標文字或描述"
+                android:textSize="12sp"
+                android:textColor="@color/gray"/>
+
+            <EditText
+                android:id="@+id/etTargetText"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:inputType="text"
+                android:hint="例如：確定、領取、重試"
+                android:textColor="@color/black"
+                android:background="@drawable/edit_text_bg"
+                android:paddingHorizontal="8dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="12dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="當找到目標時 (匹配成功)："
+                android:textSize="12sp"
+                android:textColor="@color/gray"/>
+
+            <RadioGroup
+                android:id="@+id/rgOnMatchAction"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="8dp">
+
+                <RadioButton
+                    android:id="@+id/rbMatchClick"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="🎯 自動點擊該目標/按鈕 (推薦)"/>
+
+                <RadioButton
+                    android:id="@+id/rbMatchGoto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="↩️ 跳轉至指定步驟"/>
+
+                <RadioButton
+                    android:id="@+id/rbMatchStop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="⏹ 停止腳本"/>
+
+                <RadioButton
+                    android:id="@+id/rbMatchContinue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="➡️ 繼續下一步"/>
+            </RadioGroup>
+
+            <LinearLayout
+                android:id="@+id/layoutMatchGoto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="跳轉至第 "
+                    android:textColor="@color/black"/>
+                <EditText
+                    android:id="@+id/etMatchGotoStep"
+                    android:layout_width="60dp"
+                    android:layout_height="40dp"
+                    android:inputType="number"
+                    android:text="1"
+                    android:textColor="@color/black"
+                    android:background="@drawable/edit_text_bg"
+                    android:gravity="center"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" 步"
+                    android:textColor="@color/black"/>
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="當未找到目標時 (未命中)："
+                android:textSize="12sp"
+                android:textColor="@color/gray"
+                android:layout_marginTop="8dp"/>
+
+            <RadioGroup
+                android:id="@+id/rgOnMissAction"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="8dp">
+
+                <RadioButton
+                    android:id="@+id/rbMissContinue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="➡️ 繼續下一步 (預設)"/>
+
+                <RadioButton
+                    android:id="@+id/rbMissGoto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="↩️ 跳轉至指定步驟"/>
+
+                <RadioButton
+                    android:id="@+id/rbMissStop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="⏹ 停止腳本"/>
+            </RadioGroup>
+
+            <LinearLayout
+                android:id="@+id/layoutMissGoto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="跳轉至第 "
+                    android:textColor="@color/black"/>
+                <EditText
+                    android:id="@+id/etMissGotoStep"
+                    android:layout_width="60dp"
+                    android:layout_height="40dp"
+                    android:inputType="number"
+                    android:text="1"
+                    android:textColor="@color/black"
+                    android:background="@drawable/edit_text_bg"
+                    android:gravity="center"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" 步"
+                    android:textColor="@color/black"/>
+            </LinearLayout>
+
+        </LinearLayout>
 
         <!-- 起點座標 X1, Y1 -->
         <LinearLayout

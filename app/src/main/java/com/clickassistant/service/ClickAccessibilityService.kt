@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +12,10 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import com.clickassistant.model.ConditionMatchMode
+import com.clickassistant.model.MatchResultAction
 import com.clickassistant.model.ScriptAction
 import com.clickassistant.ui.MainActivity
 import kotlinx.coroutines.*
@@ -117,8 +121,10 @@ class ClickAccessibilityService : AccessibilityService() {
                     val isFirstLoop = (loop == 0)
                     val isLastLoop = (loopCount > 0 && loop == loopCount - 1)
 
-                    for ((index, action) in actions.withIndex()) {
-                        if (!isPlaying) break
+                    var index = 0
+                    while (index < actions.size && isPlaying) {
+                        val action = actions[index]
+                        var jumpTarget: Int? = null
 
                         // 判斷當前輪次是否需要執行該動作
                         val shouldRun = when (action.runCondition) {
@@ -126,7 +132,10 @@ class ClickAccessibilityService : AccessibilityService() {
                             com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> isFirstLoop
                             com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> isLastLoop
                         }
-                        if (!shouldRun) continue
+                        if (!shouldRun) {
+                            index++
+                            continue
+                        }
 
                         val repeats = action.repeatCount.coerceAtLeast(1)
                         for (rep in 0 until repeats) {
@@ -138,14 +147,46 @@ class ClickAccessibilityService : AccessibilityService() {
                             }
                             if (!isPlaying) break
 
-                            Log.d("ClickAssistant", "執行動作 $index (${rep + 1}/$repeats 次): ${action.type} (${action.x1}, ${action.y1})")
+                            Log.d("ClickAssistant", "執行動作 $index (${rep + 1}/$repeats 次): ${action.type}")
 
                             if (action.type == ScriptAction.ActionType.WAIT) {
                                 if (action.duration > 0) delay(action.duration)
+                            } else if (action.type == ScriptAction.ActionType.CONDITION) {
+                                val targetPt = withContext(Dispatchers.Main) {
+                                    findTargetNodeOnScreen(action.targetText, action.conditionMode)
+                                }
+                                if (targetPt != null) {
+                                    Log.d("ClickAssistant", "條件 [${action.targetText}] 匹配成功 於 (${targetPt.x}, ${targetPt.y})")
+                                    when (action.onMatchAction) {
+                                        MatchResultAction.CLICK_MATCHED_TARGET -> {
+                                            withContext(Dispatchers.Main) {
+                                                performClickGesture(targetPt.x, targetPt.y)
+                                            }
+                                        }
+                                        MatchResultAction.GOTO_STEP -> {
+                                            jumpTarget = (action.onMatchGotoStep - 1).coerceIn(0, actions.size - 1)
+                                        }
+                                        MatchResultAction.STOP_SCRIPT -> {
+                                            isPlaying = false
+                                        }
+                                        MatchResultAction.CONTINUE -> {}
+                                    }
+                                } else {
+                                    Log.d("ClickAssistant", "條件 [${action.targetText}] 未找到 (未命中)")
+                                    when (action.onMissAction) {
+                                        MatchResultAction.GOTO_STEP -> {
+                                            jumpTarget = (action.onMissGotoStep - 1).coerceIn(0, actions.size - 1)
+                                        }
+                                        MatchResultAction.STOP_SCRIPT -> {
+                                            isPlaying = false
+                                        }
+                                        else -> {}
+                                    }
+                                }
                             } else {
                                 // 在主執行緒執行手勢
                                 withContext(Dispatchers.Main) {
-                                    executeAction(action, offsets[index])
+                                    executeAction(action, offsets.getOrElse(index) { 0 })
                                 }
                             }
 
@@ -154,7 +195,6 @@ class ClickAccessibilityService : AccessibilityService() {
                             val isLastActionOfLastLoop = (index == actions.size - 1) && isLastLoop && isLastRep
                             val waitMs = if (!isLastActionOfLastLoop) {
                                 if (index == actions.size - 1 && isLastRep) {
-                                    // 跨輪等待時間（使用每輪間隔，若為 0 則使用一般點擊間隔）
                                     val base = max(action.delayAfter, if (loopIntervalMs > 0) loopIntervalMs else intervalMs)
                                     if (antiDetection) {
                                         val jitter = (base * 0.2).toLong()
@@ -163,7 +203,6 @@ class ClickAccessibilityService : AccessibilityService() {
                                         base
                                     }
                                 } else {
-                                    // 一般動作間隔
                                     val base = max(action.delayAfter, intervalMs)
                                     if (antiDetection) {
                                         val jitter = (base * 0.2).toLong()
@@ -181,6 +220,8 @@ class ClickAccessibilityService : AccessibilityService() {
                         withContext(Dispatchers.Main) {
                             onProgress?.invoke(index + 1, actions.size, loop + 1, maxLoops)
                         }
+
+                        index = jumpTarget ?: (index + 1)
                     }
                     loop++
                 }
@@ -218,6 +259,52 @@ class ClickAccessibilityService : AccessibilityService() {
         playbackJob = null
         onProgress?.invoke(0, 0, 0, 0)
     }
+    /**
+     * 搜尋當前畫面的 AccessibilityNodeInfo 節點，查找符合的目標文字/描述/ID
+     */
+    private fun findTargetNodeOnScreen(target: String, mode: ConditionMatchMode): PointF? {
+        if (target.isBlank()) return null
+        val rootNode = rootInActiveWindow ?: return null
+
+        fun searchNode(node: AccessibilityNodeInfo?): PointF? {
+            if (node == null) return null
+
+            val isMatched = when (mode) {
+                ConditionMatchMode.TEXT_CONTAINS -> {
+                    val textStr = node.text?.toString() ?: ""
+                    val descStr = node.contentDescription?.toString() ?: ""
+                    textStr.contains(target, ignoreCase = true) || descStr.contains(target, ignoreCase = true)
+                }
+                ConditionMatchMode.VIEW_ID_MATCH -> {
+                    val idStr = node.viewIdResourceName ?: ""
+                    idStr.contains(target, ignoreCase = true)
+                }
+            }
+
+            if (isMatched) {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.width() > 0 && rect.height() > 0) {
+                    val pt = PointF(rect.centerX().toFloat(), rect.centerY().toFloat())
+                    try { node.recycle() } catch (_: Exception) {}
+                    return pt
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i)
+                val res = searchNode(child)
+                if (res != null) {
+                    try { node.recycle() } catch (_: Exception) {}
+                    return res
+                }
+            }
+            try { node.recycle() } catch (_: Exception) {}
+            return null
+        }
+
+        return searchNode(rootNode)
+    }
 
     private fun executeAction(action: ScriptAction, offset: Int) {
 
@@ -233,6 +320,7 @@ class ClickAccessibilityService : AccessibilityService() {
                 performSwipeGesture(x1, y1, x2, y2, max(action.duration, 100L))
             }
             ScriptAction.ActionType.WAIT -> { /* handled by caller */ }
+            ScriptAction.ActionType.CONDITION -> { /* handled by caller */ }
         }
     }
 
