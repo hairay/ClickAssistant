@@ -36,11 +36,11 @@ class ScriptActionAdapter(
         // Traditional Chinese labels
         val baseTypeLabel = when (action.type) {
             ScriptAction.ActionType.CLICK -> {
-                holder.tvActionDetails.text = "座標: (${action.x1.toInt()}, ${action.y1.toInt()})"
+                holder.tvActionDetails.text = "座標: (${action.x1Expr}, ${action.y1Expr})"
                 "點擊 (CLICK)"
             }
             ScriptAction.ActionType.SWIPE -> {
-                holder.tvActionDetails.text = "起點: (${action.x1.toInt()}, ${action.y1.toInt()}) ➔ 終點: (${action.x2.toInt()}, ${action.y2.toInt()}) [${action.duration}ms]"
+                holder.tvActionDetails.text = "起點: (${action.x1Expr}, ${action.y1Expr}) ➔ 終點: (${action.x2Expr}, ${action.y2Expr}) [${action.duration}ms]"
                 "滑動 (SWIPE)"
             }
             ScriptAction.ActionType.WAIT -> {

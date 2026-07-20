@@ -617,10 +617,10 @@ class MainActivity : AppCompatActivity() {
         // Populate initial values
         etDelayAfter.setText(action.delayAfter.toString())
         etDuration.setText(action.duration.toString())
-        etX1.setText(action.x1.toInt().toString())
-        etY1.setText(action.y1.toInt().toString())
-        etX2.setText(action.x2.toInt().toString())
-        etY2.setText(action.y2.toInt().toString())
+        etX1.setText(action.x1Expr)
+        etY1.setText(action.y1Expr)
+        etX2.setText(action.x2Expr)
+        etY2.setText(action.y2Expr)
         etRemark.setText(action.remark)
         etRepeatCount.setText(action.repeatCount.toString())
         etTargetText.setText(action.targetText)
@@ -731,10 +731,16 @@ class MainActivity : AppCompatActivity() {
                     else -> ScriptAction.ActionType.CLICK
                 }
 
-                val x1 = etX1.text.toString().toFloatOrNull() ?: 0f
-                val y1 = etY1.text.toString().toFloatOrNull() ?: 0f
-                val x2 = etX2.text.toString().toFloatOrNull() ?: x1
-                val y2 = etY2.text.toString().toFloatOrNull() ?: y1
+                val x1Expr = etX1.text.toString().trim().ifBlank { "0" }
+                val y1Expr = etY1.text.toString().trim().ifBlank { "0" }
+                val x2Expr = etX2.text.toString().trim().ifBlank { x1Expr }
+                val y2Expr = etY2.text.toString().trim().ifBlank { y1Expr }
+
+                val x1Val = com.clickassistant.util.MathExpressionEvaluator.eval(x1Expr, 1).toFloat()
+                val y1Val = com.clickassistant.util.MathExpressionEvaluator.eval(y1Expr, 1).toFloat()
+                val x2Val = com.clickassistant.util.MathExpressionEvaluator.eval(x2Expr, 1).toFloat()
+                val y2Val = com.clickassistant.util.MathExpressionEvaluator.eval(y2Expr, 1).toFloat()
+
                 val duration = etDuration.text.toString().toLongOrNull() ?: 0L
                 val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
                 val remark = etRemark.text.toString().trim()
@@ -760,10 +766,14 @@ class MainActivity : AppCompatActivity() {
 
                 val updatedAction = ScriptAction(
                     type = selectedType,
-                    x1 = x1,
-                    y1 = y1,
-                    x2 = x2,
-                    y2 = y2,
+                    x1 = x1Val,
+                    y1 = y1Val,
+                    x2 = x2Val,
+                    y2 = y2Val,
+                    x1Expr = x1Expr,
+                    y1Expr = y1Expr,
+                    x2Expr = x2Expr,
+                    y2Expr = y2Expr,
                     duration = duration,
                     delayAfter = delayAfter,
                     remark = remark,
@@ -927,10 +937,16 @@ class MainActivity : AppCompatActivity() {
                     else -> ScriptAction.ActionType.CLICK
                 }
 
-                val x1 = etX1.text.toString().toFloatOrNull() ?: 0f
-                val y1 = etY1.text.toString().toFloatOrNull() ?: 0f
-                val x2 = etX2.text.toString().toFloatOrNull() ?: x1
-                val y2 = etY2.text.toString().toFloatOrNull() ?: y1
+                val x1Expr = etX1.text.toString().trim().ifBlank { "0" }
+                val y1Expr = etY1.text.toString().trim().ifBlank { "0" }
+                val x2Expr = etX2.text.toString().trim().ifBlank { x1Expr }
+                val y2Expr = etY2.text.toString().trim().ifBlank { y1Expr }
+
+                val x1Val = com.clickassistant.util.MathExpressionEvaluator.eval(x1Expr, 1).toFloat()
+                val y1Val = com.clickassistant.util.MathExpressionEvaluator.eval(y1Expr, 1).toFloat()
+                val x2Val = com.clickassistant.util.MathExpressionEvaluator.eval(x2Expr, 1).toFloat()
+                val y2Val = com.clickassistant.util.MathExpressionEvaluator.eval(y2Expr, 1).toFloat()
+
                 val duration = etDuration.text.toString().toLongOrNull() ?: 0L
                 val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
                 val remark = etRemark.text.toString().trim()
@@ -956,10 +972,14 @@ class MainActivity : AppCompatActivity() {
 
                 val newAction = ScriptAction(
                     type = selectedType,
-                    x1 = x1,
-                    y1 = y1,
-                    x2 = x2,
-                    y2 = y2,
+                    x1 = x1Val,
+                    y1 = y1Val,
+                    x2 = x2Val,
+                    y2 = y2Val,
+                    x1Expr = x1Expr,
+                    y1Expr = y1Expr,
+                    x2Expr = x2Expr,
+                    y2Expr = y2Expr,
                     duration = duration,
                     delayAfter = delayAfter,
                     remark = remark,

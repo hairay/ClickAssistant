@@ -186,7 +186,7 @@ class ClickAccessibilityService : AccessibilityService() {
                             } else {
                                 // 在主執行緒執行手勢
                                 withContext(Dispatchers.Main) {
-                                    executeAction(action, offsets.getOrElse(index) { 0 })
+                                    executeAction(action, offsets.getOrElse(index) { 0 }, loop + 1)
                                 }
                             }
 
@@ -306,18 +306,23 @@ class ClickAccessibilityService : AccessibilityService() {
         return searchNode(rootNode)
     }
 
-    private fun executeAction(action: ScriptAction, offset: Int) {
+    private fun executeAction(action: ScriptAction, offset: Int, currentRun: Int) {
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+
+        val calcX1 = action.getCalculatedX1(currentRun, screenW, screenH) + offset
+        val calcY1 = action.getCalculatedY1(currentRun, screenW, screenH) + offset
+        val calcX2 = action.getCalculatedX2(currentRun, screenW, screenH) + offset
+        val calcY2 = action.getCalculatedY2(currentRun, screenW, screenH) + offset
 
         when (action.type) {
             ScriptAction.ActionType.CLICK -> {
-                performClickGesture(action.x1 + offset, action.y1 + offset)
+                Log.d("ClickAssistant", "執行點擊 (輪次 $currentRun) 座標: ($calcX1, $calcY1) [運算式: ${action.x1Expr}, ${action.y1Expr}]")
+                performClickGesture(calcX1, calcY1)
             }
             ScriptAction.ActionType.SWIPE -> {
-                val x1 = action.x1 + offset
-                val y1 = action.y1 + offset
-                val x2 = (action.x2 ?: x1) + offset
-                val y2 = (action.y2 ?: y1) + offset
-                performSwipeGesture(x1, y1, x2, y2, max(action.duration, 100L))
+                Log.d("ClickAssistant", "執行滑動 (輪次 $currentRun) 起點: ($calcX1, $calcY1) ➔ 終點: ($calcX2, $calcY2)")
+                performSwipeGesture(calcX1, calcY1, calcX2, calcY2, max(action.duration, 100L))
             }
             ScriptAction.ActionType.WAIT -> { /* handled by caller */ }
             ScriptAction.ActionType.CONDITION -> { /* handled by caller */ }

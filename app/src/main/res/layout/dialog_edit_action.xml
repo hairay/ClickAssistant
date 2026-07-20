@@ -259,7 +259,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="起點 X 座標"
+                        android:text="起點 X 座標 (支援運算式如 100+run*50)"
                         android:textSize="12sp"
                         android:textColor="@color/gray"/>
 
@@ -267,7 +267,7 @@
                         android:id="@+id/etX1"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:inputType="numberDecimal"
+                        android:inputType="text"
                         android:textColor="@color/black"
                         android:background="@drawable/edit_text_bg"
                         android:paddingHorizontal="8dp"
@@ -284,7 +284,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="起點 Y 座標"
+                        android:text="起點 Y 座標 (變數: run, n, i, w, h)"
                         android:textSize="12sp"
                         android:textColor="@color/gray"/>
 
@@ -292,7 +292,7 @@
                         android:id="@+id/etY1"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:inputType="numberDecimal"
+                        android:inputType="text"
                         android:textColor="@color/black"
                         android:background="@drawable/edit_text_bg"
                         android:paddingHorizontal="8dp"
@@ -333,7 +333,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="終點 X 座標"
+                        android:text="終點 X 座標 (支援運算式)"
                         android:textSize="12sp"
                         android:textColor="@color/gray"/>
 
@@ -341,7 +341,7 @@
                         android:id="@+id/etX2"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:inputType="numberDecimal"
+                        android:inputType="text"
                         android:textColor="@color/black"
                         android:background="@drawable/edit_text_bg"
                         android:paddingHorizontal="8dp"
@@ -358,7 +358,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="終點 Y 座標"
+                        android:text="終點 Y 座標 (支援運算式)"
                         android:textSize="12sp"
                         android:textColor="@color/gray"/>
 
@@ -366,7 +366,7 @@
                         android:id="@+id/etY2"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:inputType="numberDecimal"
+                        android:inputType="text"
                         android:textColor="@color/black"
                         android:background="@drawable/edit_text_bg"
                         android:paddingHorizontal="8dp"

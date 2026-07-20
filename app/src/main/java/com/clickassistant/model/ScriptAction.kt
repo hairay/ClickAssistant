@@ -39,6 +39,10 @@ data class ScriptAction(
     val y1: Float = 0f,
     val x2: Float = x1,
     val y2: Float = y1,
+    val x1Expr: String = x1.toInt().toString(),
+    val y1Expr: String = y1.toInt().toString(),
+    val x2Expr: String = x2.toInt().toString(),
+    val y2Expr: String = y2.toInt().toString(),
     val duration: Long = 0L,       // 滑動用：持續時間 (ms)
     val delayAfter: Long = 0L,     // 執行後等待 (ms)
     val remark: String = "",       // 步驟備忘
@@ -60,12 +64,28 @@ data class ScriptAction(
         CONDITION // 條件分支判斷
     }
 
+    fun getCalculatedX1(currentRun: Int = 1, screenW: Int = 1080, screenH: Int = 2400): Float =
+        com.clickassistant.util.MathExpressionEvaluator.eval(x1Expr.ifBlank { x1.toString() }, currentRun, screenW, screenH).toFloat()
+
+    fun getCalculatedY1(currentRun: Int = 1, screenW: Int = 1080, screenH: Int = 2400): Float =
+        com.clickassistant.util.MathExpressionEvaluator.eval(y1Expr.ifBlank { y1.toString() }, currentRun, screenW, screenH).toFloat()
+
+    fun getCalculatedX2(currentRun: Int = 1, screenW: Int = 1080, screenH: Int = 2400): Float =
+        com.clickassistant.util.MathExpressionEvaluator.eval(x2Expr.ifBlank { x2.toString() }, currentRun, screenW, screenH).toFloat()
+
+    fun getCalculatedY2(currentRun: Int = 1, screenW: Int = 1080, screenH: Int = 2400): Float =
+        com.clickassistant.util.MathExpressionEvaluator.eval(y2Expr.ifBlank { y2.toString() }, currentRun, screenW, screenH).toFloat()
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("type", type.name)
-        put("x1", x1.toDouble())
-        put("y1", y1.toDouble())
-        put("x2", x2.toDouble())
-        put("y2", y2.toDouble())
+        put("x1Expr", x1Expr)
+        put("y1Expr", y1Expr)
+        put("x2Expr", x2Expr)
+        put("y2Expr", y2Expr)
+        put("x1", getCalculatedX1(1).toDouble())
+        put("y1", getCalculatedY1(1).toDouble())
+        put("x2", getCalculatedX2(1).toDouble())
+        put("y2", getCalculatedY2(1).toDouble())
         put("duration", duration)
         put("delayAfter", delayAfter)
         put("remark", remark)
@@ -95,12 +115,26 @@ data class ScriptAction(
             val missActStr = json.optString("onMissAction", "CONTINUE")
             val missAct = try { MatchResultAction.valueOf(missActStr) } catch (_: Exception) { MatchResultAction.CONTINUE }
 
+            val x1Val = json.optDouble("x1", 0.0).toFloat()
+            val y1Val = json.optDouble("y1", 0.0).toFloat()
+            val x2Val = json.optDouble("x2", x1Val.toDouble()).toFloat()
+            val y2Val = json.optDouble("y2", y1Val.toDouble()).toFloat()
+
+            val x1Expr = json.optString("x1Expr", x1Val.toInt().toString())
+            val y1Expr = json.optString("y1Expr", y1Val.toInt().toString())
+            val x2Expr = json.optString("x2Expr", x2Val.toInt().toString())
+            val y2Expr = json.optString("y2Expr", y2Val.toInt().toString())
+
             return ScriptAction(
                 type = type,
-                x1 = json.optDouble("x1", 0.0).toFloat(),
-                y1 = json.optDouble("y1", 0.0).toFloat(),
-                x2 = json.optDouble("x2", 0.0).toFloat(),
-                y2 = json.optDouble("y2", 0.0).toFloat(),
+                x1 = x1Val,
+                y1 = y1Val,
+                x2 = x2Val,
+                y2 = y2Val,
+                x1Expr = x1Expr,
+                y1Expr = y1Expr,
+                x2Expr = x2Expr,
+                y2Expr = y2Expr,
                 duration = json.optLong("duration", 0L),
                 delayAfter = json.optLong("delayAfter", 0L),
                 remark = json.optString("remark", ""),
