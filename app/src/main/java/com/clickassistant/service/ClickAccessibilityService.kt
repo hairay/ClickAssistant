@@ -280,6 +280,10 @@ class ClickAccessibilityService : AccessibilityService() {
         fun traverse(node: AccessibilityNodeInfo?) {
             if (node == null) return
 
+            // 排除點擊助手自身的懸浮控制欄與 UI 節點
+            val nodePkg = node.packageName?.toString() ?: ""
+            if (nodePkg == packageName) return
+
             val txt = node.text?.toString()?.trim() ?: ""
             val desc = node.contentDescription?.toString()?.trim() ?: ""
             val viewId = node.viewIdResourceName ?: ""
@@ -350,6 +354,10 @@ class ClickAccessibilityService : AccessibilityService() {
 
     private fun searchInNodeTree(node: AccessibilityNodeInfo?, target: String, mode: ConditionMatchMode): PointF? {
         if (node == null) return null
+
+        // 排除點擊助手自身的懸浮控制欄與 UI 節點
+        val nodePkg = node.packageName?.toString() ?: ""
+        if (nodePkg == packageName) return null
 
         val isMatched = when (mode) {
             ConditionMatchMode.TEXT_CONTAINS -> {
