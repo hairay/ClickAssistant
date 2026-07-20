@@ -145,9 +145,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
-        val am = getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
-        val enabledServices = am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC) ?: return false
-        return enabledServices.any { it.resolveInfo.serviceInfo.packageName == packageName }
+        val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        return enabledServices.contains(packageName)
     }
 
     private fun updateServiceStatus() {
@@ -222,11 +221,16 @@ class MainActivity : AppCompatActivity() {
                 requestOverlayPermission()
                 return
             }
-            if (ClickAccessibilityServiceManager.instance == null) {
-                Toast.makeText(this, "請先到設定 → 輔助使用 → 開啟「點擊助手」", Toast.LENGTH_SHORT).show()
+            if (!isAccessibilityServiceEnabled()) {
+                Toast.makeText(this, "請到設定 → 輔助使用 → 開啟「點擊助手」無障礙服務", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 })
+                return
+            }
+            if (ClickAccessibilityServiceManager.instance == null) {
+                Toast.makeText(this, "⚡ 無障礙服務已授權，正在背景連線，請稍候 1~2 秒再點擊一次", Toast.LENGTH_LONG).show()
+                updateServiceStatus()
                 return
             }
             startFloatingService()

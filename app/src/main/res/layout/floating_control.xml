@@ -75,6 +75,17 @@
         android:padding="10dp" />
 
     <ImageButton
+        android:id="@+id/btnReturnApp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginTop="4dp"
+        android:src="@android:drawable/ic_menu_revert"
+        android:background="@drawable/floating_btn_bg"
+        android:contentDescription="回到 App 主畫面"
+        android:scaleType="centerInside"
+        android:padding="10dp" />
+
+    <ImageButton
         android:id="@+id/btnClose"
         android:layout_width="44dp"
         android:layout_height="44dp"

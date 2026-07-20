@@ -51,6 +51,7 @@ class FloatingControlService : Service() {
     private lateinit var btnRecord: ImageButton
     private lateinit var btnAdd: ImageButton
     private lateinit var btnClear: ImageButton
+    private lateinit var btnReturnApp: ImageButton
     private lateinit var btnClose: ImageButton
     private lateinit var tvCount: android.widget.TextView
     private var rootView: View? = null
@@ -113,6 +114,7 @@ class FloatingControlService : Service() {
         btnRecord = v.findViewById(R.id.btnRecord)
         btnAdd = v.findViewById(R.id.btnAddClick)
         btnClear = v.findViewById(R.id.btnClear)
+        btnReturnApp = v.findViewById(R.id.btnReturnApp)
         btnClose = v.findViewById(R.id.btnClose)
         tvCount = v.findViewById(R.id.tvCount)
     }
@@ -124,7 +126,15 @@ class FloatingControlService : Service() {
         btnAdd.setOnClickListener { onAddClick() }
         btnAdd.setOnLongClickListener { onAddLongClick(); true }
         btnClear.setOnClickListener { clearActions() }
+        btnReturnApp.setOnClickListener { returnToMainApp() }
         btnClose.setOnClickListener { stopRecording(); stopSelf() }
+    }
+
+    private fun returnToMainApp() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        }
+        startActivity(intent)
     }
 
     private fun handleDrag(e: MotionEvent) {
