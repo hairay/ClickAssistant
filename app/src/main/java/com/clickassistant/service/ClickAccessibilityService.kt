@@ -259,12 +259,34 @@ class ClickAccessibilityService : AccessibilityService() {
         playbackJob = null
         onProgress?.invoke(0, 0, 0, 0)
     }
+    @Volatile var lockedTargetPackageName: String = ""
+
+    /**
+     * 取得當前前台操作的 App 包名 (排除點擊助手自身與系統 UI)
+     */
+    fun getCurrentForegroundAppPackage(): String {
+        var fgPkg = rootInActiveWindow?.packageName?.toString() ?: ""
+        if (fgPkg.isBlank() || fgPkg == packageName || fgPkg == "com.android.systemui") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                windows?.forEach { win ->
+                    val p = win.root?.packageName?.toString() ?: ""
+                    if (p.isNotBlank() && p != packageName && p != "com.android.systemui") {
+                        fgPkg = p
+                    }
+                }
+            }
+        }
+        return fgPkg
+    }
+
     /**
      * 擷取當前畫面的所有可見元素 (文字、Description、Resource ID、座標)
+     * 支援鎖定僅掃描指定的目標 App 包名 (filterPackage)
      */
-    fun scanCurrentScreenElements(): List<com.clickassistant.model.ScannedElement> {
+    fun scanCurrentScreenElements(filterPackage: String? = null): List<com.clickassistant.model.ScannedElement> {
         val resultList = mutableListOf<com.clickassistant.model.ScannedElement>()
         val roots = mutableListOf<AccessibilityNodeInfo>()
+        val targetPkg = filterPackage ?: lockedTargetPackageName.ifBlank { null }
 
         try {
             rootInActiveWindow?.let { roots.add(it) }
@@ -280,9 +302,17 @@ class ClickAccessibilityService : AccessibilityService() {
         fun traverse(node: AccessibilityNodeInfo?) {
             if (node == null) return
 
-            // 排除點擊助手自身的懸浮控制欄與 UI 節點
             val nodePkg = node.packageName?.toString() ?: ""
+            // 排除點擊助手自身的懸浮控制欄與 UI 節點
             if (nodePkg == packageName) return
+
+            // 若指定了目標 App 包名，則嚴格只掃描該 App 的節點！
+            if (targetPkg != null && targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
+                for (i in 0 until node.childCount) {
+                    traverse(node.getChild(i))
+                }
+                return
+            }
 
             val txt = node.text?.toString()?.trim() ?: ""
             val desc = node.contentDescription?.toString()?.trim() ?: ""
@@ -355,9 +385,20 @@ class ClickAccessibilityService : AccessibilityService() {
     private fun searchInNodeTree(node: AccessibilityNodeInfo?, target: String, mode: ConditionMatchMode): PointF? {
         if (node == null) return null
 
-        // 排除點擊助手自身的懸浮控制欄與 UI 節點
         val nodePkg = node.packageName?.toString() ?: ""
+        // 排除點擊助手自身的懸浮控制欄與 UI 節點
         if (nodePkg == packageName) return null
+
+        // 若設定了鎖定目標 App 包名，只搜尋該 App 內的節點
+        val targetPkg = lockedTargetPackageName
+        if (targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                val res = searchInNodeTree(child, target, mode)
+                if (res != null) return res
+            }
+            return null
+        }
 
         val isMatched = when (mode) {
             ConditionMatchMode.TEXT_CONTAINS -> {

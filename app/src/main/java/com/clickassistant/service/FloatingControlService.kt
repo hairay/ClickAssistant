@@ -141,12 +141,25 @@ class FloatingControlService : Service() {
             return
         }
 
-        val scannedElements = service.scanCurrentScreenElements()
+        // 自動捕捉並鎖定前台目標 App
+        val targetAppPkg = service.getCurrentForegroundAppPackage()
+        if (targetAppPkg.isNotBlank()) {
+            service.lockedTargetPackageName = targetAppPkg
+        }
+
+        val scannedElements = service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
 
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_screen_inspector, null)
         val rv = dialogView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvScannedElements)
         val tvEmpty = dialogView.findViewById<android.widget.TextView>(R.id.tvEmptyScan)
         val tvSubtitle = dialogView.findViewById<android.widget.TextView>(R.id.tvInspectorSubtitle)
+        val tvTargetBadge = dialogView.findViewById<android.widget.TextView>(R.id.tvTargetAppBadge)
+
+        if (targetAppPkg.isNotBlank()) {
+            tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
+        } else {
+            tvTargetBadge.text = "🌐 掃描範圍: 全畫面所有 App"
+        }
 
         tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
 

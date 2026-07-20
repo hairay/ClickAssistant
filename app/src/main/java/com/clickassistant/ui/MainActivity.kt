@@ -154,12 +154,20 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val scannedElements = service.scanCurrentScreenElements()
+        val targetAppPkg = service.getCurrentForegroundAppPackage()
+        val scannedElements = service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
 
         val dialogView = layoutInflater.inflate(R.layout.dialog_screen_inspector, null)
         val rv = dialogView.findViewById<RecyclerView>(R.id.rvScannedElements)
         val tvEmpty = dialogView.findViewById<TextView>(R.id.tvEmptyScan)
         val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvInspectorSubtitle)
+        val tvTargetBadge = dialogView.findViewById<TextView>(R.id.tvTargetAppBadge)
+
+        if (targetAppPkg.isNotBlank()) {
+            tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
+        } else {
+            tvTargetBadge.text = "🌐 掃描範圍: 全畫面所有 App"
+        }
 
         tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
 
