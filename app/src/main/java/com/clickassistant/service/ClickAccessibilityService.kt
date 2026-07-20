@@ -260,6 +260,61 @@ class ClickAccessibilityService : AccessibilityService() {
         onProgress?.invoke(0, 0, 0, 0)
     }
     /**
+     * 擷取當前畫面的所有可見元素 (文字、Description、Resource ID、座標)
+     */
+    fun scanCurrentScreenElements(): List<com.clickassistant.model.ScannedElement> {
+        val resultList = mutableListOf<com.clickassistant.model.ScannedElement>()
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+
+        try {
+            rootInActiveWindow?.let { roots.add(it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                windows?.forEach { win ->
+                    win.root?.let { r ->
+                        if (!roots.contains(r)) roots.add(r)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        fun traverse(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+
+            val txt = node.text?.toString()?.trim() ?: ""
+            val desc = node.contentDescription?.toString()?.trim() ?: ""
+            val viewId = node.viewIdResourceName ?: ""
+            val cls = node.className?.toString() ?: ""
+
+            if (txt.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.width() > 0 && rect.height() > 0) {
+                    val elem = com.clickassistant.model.ScannedElement(
+                        text = txt,
+                        contentDesc = desc,
+                        viewId = viewId,
+                        className = cls,
+                        bounds = rect
+                    )
+                    if (!resultList.any { it.text == txt && it.contentDesc == desc && it.viewId == viewId && it.bounds == rect }) {
+                        resultList.add(elem)
+                    }
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                traverse(node.getChild(i))
+            }
+        }
+
+        for (root in roots) {
+            traverse(root)
+        }
+
+        return resultList
+    }
+
+    /**
      * 搜尋當前畫面的 AccessibilityNodeInfo 節點，查找符合的目標文字/描述/ID
      * 支援多視窗 (Dialog / Alert / Multi-window)、多欄位 (Text / Description / Hint / Tooltip) 與重試機制
      */

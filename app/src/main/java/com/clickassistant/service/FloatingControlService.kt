@@ -51,6 +51,7 @@ class FloatingControlService : Service() {
     private lateinit var btnRecord: ImageButton
     private lateinit var btnAdd: ImageButton
     private lateinit var btnClear: ImageButton
+    private lateinit var btnInspect: ImageButton
     private lateinit var btnReturnApp: ImageButton
     private lateinit var btnClose: ImageButton
     private lateinit var tvCount: android.widget.TextView
@@ -114,6 +115,7 @@ class FloatingControlService : Service() {
         btnRecord = v.findViewById(R.id.btnRecord)
         btnAdd = v.findViewById(R.id.btnAddClick)
         btnClear = v.findViewById(R.id.btnClear)
+        btnInspect = v.findViewById(R.id.btnInspect)
         btnReturnApp = v.findViewById(R.id.btnReturnApp)
         btnClose = v.findViewById(R.id.btnClose)
         tvCount = v.findViewById(R.id.tvCount)
@@ -126,8 +128,50 @@ class FloatingControlService : Service() {
         btnAdd.setOnClickListener { onAddClick() }
         btnAdd.setOnLongClickListener { onAddLongClick(); true }
         btnClear.setOnClickListener { clearActions() }
+        btnInspect.setOnClickListener { showScreenInspectorDialog() }
         btnReturnApp.setOnClickListener { returnToMainApp() }
         btnClose.setOnClickListener { stopRecording(); stopSelf() }
+    }
+
+    private fun showScreenInspectorDialog() {
+        vibrate(50)
+        val service = ClickAccessibilityServiceManager.instance
+        if (service == null) {
+            android.widget.Toast.makeText(this, "⚠️ 無障礙服務未連線，無法讀取畫面節點", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val scannedElements = service.scanCurrentScreenElements()
+
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_screen_inspector, null)
+        val rv = dialogView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvScannedElements)
+        val tvEmpty = dialogView.findViewById<android.widget.TextView>(R.id.tvEmptyScan)
+        val tvSubtitle = dialogView.findViewById<android.widget.TextView>(R.id.tvInspectorSubtitle)
+
+        tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
+
+        if (scannedElements.isEmpty()) {
+            tvEmpty.visibility = View.VISIBLE
+            rv.visibility = View.GONE
+        } else {
+            tvEmpty.visibility = View.GONE
+            rv.visibility = View.VISIBLE
+            rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+            rv.adapter = com.clickassistant.ui.ScannedElementAdapter(scannedElements)
+        }
+
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this, R.style.CustomAlertDialogTheme)
+            .setView(dialogView)
+            .setPositiveButton("關閉", null)
+
+        val alertDialog = builder.create().apply {
+            window?.setType(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            )
+        }
+        alertDialog.show()
     }
 
     private fun returnToMainApp() {

@@ -416,6 +416,14 @@
                     android:layout_height="wrap_content"
                     android:text="@string/add_action"
                     android:layout_marginTop="8dp"
+                    android:layout_marginBottom="4dp" />
+
+                <Button
+                    android:id="@+id/btnInspectScreen"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="📸 掃描當前畫面元素與 View ID"
                     android:layout_marginBottom="8dp" />
 
                 <androidx.recyclerview.widget.RecyclerView

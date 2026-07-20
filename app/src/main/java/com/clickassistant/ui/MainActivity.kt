@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnImportScript: Button
     private lateinit var tvActionCount: TextView
     private lateinit var btnAddAction: Button
+    private lateinit var btnInspectScreen: Button
     private lateinit var rvActions: RecyclerView
     private lateinit var actionAdapter: ScriptActionAdapter
 
@@ -122,6 +123,7 @@ class MainActivity : AppCompatActivity() {
         btnImportScript = findViewById(R.id.btnImportScript)
         tvActionCount = findViewById(R.id.tvActionCount)
         btnAddAction = findViewById(R.id.btnAddAction)
+        btnInspectScreen = findViewById(R.id.btnInspectScreen)
         rvActions = findViewById(R.id.rvActions)
         actionAdapter = ScriptActionAdapter(
             FloatingControlService.currentActions.toList(),
@@ -142,6 +144,39 @@ class MainActivity : AppCompatActivity() {
         btnExportScript.setOnClickListener { exportScript() }
         btnImportScript.setOnClickListener { showImportScriptDialog() }
         btnAddAction.setOnClickListener { addNewAction() }
+        btnInspectScreen.setOnClickListener { showScreenInspectorDialog() }
+    }
+
+    private fun showScreenInspectorDialog() {
+        val service = ClickAccessibilityServiceManager.instance
+        if (service == null) {
+            Toast.makeText(this, "⚠️ 無障礙服務未連線，請先啟用無障礙服務", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val scannedElements = service.scanCurrentScreenElements()
+
+        val dialogView = layoutInflater.inflate(R.layout.dialog_screen_inspector, null)
+        val rv = dialogView.findViewById<RecyclerView>(R.id.rvScannedElements)
+        val tvEmpty = dialogView.findViewById<TextView>(R.id.tvEmptyScan)
+        val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvInspectorSubtitle)
+
+        tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
+
+        if (scannedElements.isEmpty()) {
+            tvEmpty.visibility = View.VISIBLE
+            rv.visibility = View.GONE
+        } else {
+            tvEmpty.visibility = View.GONE
+            rv.visibility = View.VISIBLE
+            rv.layoutManager = LinearLayoutManager(this)
+            rv.adapter = ScannedElementAdapter(scannedElements)
+        }
+
+        AlertDialog.Builder(this, R.style.CustomAlertDialogTheme)
+            .setView(dialogView)
+            .setPositiveButton("關閉", null)
+            .show()
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
