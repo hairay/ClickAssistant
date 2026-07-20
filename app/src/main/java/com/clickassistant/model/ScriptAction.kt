@@ -4,6 +4,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * 動作執行條件 (輪次時機)
+ */
+enum class RunCondition {
+    EVERY_RUN,       // 每一次
+    FIRST_RUN_ONLY,  // 僅第1次
+    LAST_RUN_ONLY    // 僅最後1次
+}
+
+/**
  * 腳本中的單一動作
  */
 data class ScriptAction(
@@ -14,7 +23,9 @@ data class ScriptAction(
     val y2: Float = y1,
     val duration: Long = 0L,       // 滑動用：持續時間 (ms)
     val delayAfter: Long = 0L,     // 執行後等待 (ms)
-    val remark: String = ""        // 步驟備忘
+    val remark: String = "",       // 步驟備忘
+    val runCondition: RunCondition = RunCondition.EVERY_RUN, // 執行輪次時機
+    val repeatCount: Int = 1       // 動作本身重複次數 (預設 1 次)
 ) {
     enum class ActionType {
         CLICK,
@@ -31,11 +42,17 @@ data class ScriptAction(
         put("duration", duration)
         put("delayAfter", delayAfter)
         put("remark", remark)
+        put("runCondition", runCondition.name)
+        put("repeatCount", repeatCount)
     }
 
     companion object {
         fun fromJson(json: JSONObject): ScriptAction {
             val type = ActionType.valueOf(json.getString("type"))
+            val runCondStr = json.optString("runCondition", "EVERY_RUN")
+            val runCond = try { RunCondition.valueOf(runCondStr) } catch (_: Exception) { RunCondition.EVERY_RUN }
+            val repCount = json.optInt("repeatCount", 1).coerceAtLeast(1)
+
             return ScriptAction(
                 type = type,
                 x1 = json.getDouble("x1").toFloat(),
@@ -44,7 +61,9 @@ data class ScriptAction(
                 y2 = json.getDouble("y2").toFloat(),
                 duration = json.getLong("duration"),
                 delayAfter = json.getLong("delayAfter"),
-                remark = json.optString("remark", "")
+                remark = json.optString("remark", ""),
+                runCondition = runCond,
+                repeatCount = repCount
             )
         }
 

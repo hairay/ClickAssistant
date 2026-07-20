@@ -586,6 +586,11 @@ class MainActivity : AppCompatActivity() {
         val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
         val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
         val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
+        val rgRunCondition = dialogView.findViewById<RadioGroup>(R.id.rgRunCondition)
+        val rbRunEvery = dialogView.findViewById<RadioButton>(R.id.rbRunEvery)
+        val rbRunFirst = dialogView.findViewById<RadioButton>(R.id.rbRunFirst)
+        val rbRunLast = dialogView.findViewById<RadioButton>(R.id.rbRunLast)
+        val etRepeatCount = dialogView.findViewById<EditText>(R.id.etRepeatCount)
         val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
         val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
 
@@ -597,6 +602,12 @@ class MainActivity : AppCompatActivity() {
         etX2.setText(action.x2.toInt().toString())
         etY2.setText(action.y2.toInt().toString())
         etRemark.setText(action.remark)
+        etRepeatCount.setText(action.repeatCount.toString())
+        when (action.runCondition) {
+            com.clickassistant.model.RunCondition.EVERY_RUN -> rbRunEvery.isChecked = true
+            com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> rbRunFirst.isChecked = true
+            com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> rbRunLast.isChecked = true
+        }
 
         // Set type and adjust visibility
         fun updateFieldVisibility(type: ScriptAction.ActionType) {
@@ -661,6 +672,12 @@ class MainActivity : AppCompatActivity() {
                 val duration = etDuration.text.toString().toLongOrNull() ?: 0L
                 val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
                 val remark = etRemark.text.toString().trim()
+                val selectedRunCondition = when (rgRunCondition.checkedRadioButtonId) {
+                    R.id.rbRunFirst -> com.clickassistant.model.RunCondition.FIRST_RUN_ONLY
+                    R.id.rbRunLast -> com.clickassistant.model.RunCondition.LAST_RUN_ONLY
+                    else -> com.clickassistant.model.RunCondition.EVERY_RUN
+                }
+                val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
 
                 val updatedAction = ScriptAction(
                     type = selectedType,
@@ -670,7 +687,9 @@ class MainActivity : AppCompatActivity() {
                     y2 = y2,
                     duration = duration,
                     delayAfter = delayAfter,
-                    remark = remark
+                    remark = remark,
+                    runCondition = selectedRunCondition,
+                    repeatCount = repeatCount
                 )
 
                 FloatingControlService.currentActions[position] = updatedAction
@@ -722,6 +741,9 @@ class MainActivity : AppCompatActivity() {
         val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
         val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
         val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
+        val rgRunCondition = dialogView.findViewById<RadioGroup>(R.id.rgRunCondition)
+        val rbRunEvery = dialogView.findViewById<RadioButton>(R.id.rbRunEvery)
+        val etRepeatCount = dialogView.findViewById<EditText>(R.id.etRepeatCount)
         val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
         val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
 
@@ -732,6 +754,8 @@ class MainActivity : AppCompatActivity() {
         etY1.setText("960")
         etX2.setText("540")
         etY2.setText("960")
+        rbRunEvery.isChecked = true
+        etRepeatCount.setText("1")
 
         fun updateFieldVisibility(type: ScriptAction.ActionType) {
             when (type) {
@@ -784,6 +808,12 @@ class MainActivity : AppCompatActivity() {
                 val duration = etDuration.text.toString().toLongOrNull() ?: 0L
                 val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
                 val remark = etRemark.text.toString().trim()
+                val selectedRunCondition = when (rgRunCondition.checkedRadioButtonId) {
+                    R.id.rbRunFirst -> com.clickassistant.model.RunCondition.FIRST_RUN_ONLY
+                    R.id.rbRunLast -> com.clickassistant.model.RunCondition.LAST_RUN_ONLY
+                    else -> com.clickassistant.model.RunCondition.EVERY_RUN
+                }
+                val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
 
                 val newAction = ScriptAction(
                     type = selectedType,
@@ -793,7 +823,9 @@ class MainActivity : AppCompatActivity() {
                     y2 = y2,
                     duration = duration,
                     delayAfter = delayAfter,
-                    remark = remark
+                    remark = remark,
+                    runCondition = selectedRunCondition,
+                    repeatCount = repeatCount
                 )
 
                 FloatingControlService.currentActions.add(newAction)

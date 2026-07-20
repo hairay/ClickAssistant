@@ -288,5 +288,81 @@
                 android:layout_marginTop="4dp"/>
         </LinearLayout>
 
+        <!-- 執行輪次時機 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="執行輪次時機 (執行條件)"
+                android:textSize="12sp"
+                android:textColor="@color/gray"/>
+
+            <RadioGroup
+                android:id="@+id/rgRunCondition"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginTop="4dp">
+
+                <RadioButton
+                    android:id="@+id/rbRunEvery"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="每一次"/>
+
+                <RadioButton
+                    android:id="@+id/rbRunFirst"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="僅第1次"/>
+
+                <RadioButton
+                    android:id="@+id/rbRunLast"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="僅最後1次"/>
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- 本動作重複執行次數 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="本動作重複次數 (預設 1 次)"
+                android:textSize="12sp"
+                android:textColor="@color/gray"/>
+
+            <EditText
+                android:id="@+id/etRepeatCount"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:inputType="number"
+                android:text="1"
+                android:textColor="@color/black"
+                android:background="@drawable/edit_text_bg"
+                android:paddingHorizontal="8dp"
+                android:layout_marginTop="4dp"/>
+        </LinearLayout>
+
     </LinearLayout>
 </ScrollView>

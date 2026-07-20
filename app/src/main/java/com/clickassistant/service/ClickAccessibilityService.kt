@@ -114,53 +114,69 @@ class ClickAccessibilityService : AccessibilityService() {
 
                 while (loop < maxLoops && isPlaying) {
                     Log.d("ClickAssistant", "第 ${loop + 1} 輪")
+                    val isFirstLoop = (loop == 0)
+                    val isLastLoop = (loopCount > 0 && loop == loopCount - 1)
+
                     for ((index, action) in actions.withIndex()) {
                         if (!isPlaying) break
 
-                        // 暫停檢查
-                        while (isPaused && isPlaying) {
-                            delay(200)
+                        // 判斷當前輪次是否需要執行該動作
+                        val shouldRun = when (action.runCondition) {
+                            com.clickassistant.model.RunCondition.EVERY_RUN -> true
+                            com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> isFirstLoop
+                            com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> isLastLoop
                         }
-                        if (!isPlaying) break
+                        if (!shouldRun) continue
 
-                        Log.d("ClickAssistant", "執行動作 $index: ${action.type} (${action.x1}, ${action.y1})")
+                        val repeats = action.repeatCount.coerceAtLeast(1)
+                        for (rep in 0 until repeats) {
+                            if (!isPlaying) break
 
-                        if (action.type == ScriptAction.ActionType.WAIT) {
-                            if (action.duration > 0) delay(action.duration)
-                        } else {
-                            // 在主執行緒執行手勢
-                            withContext(Dispatchers.Main) {
-                                executeAction(action, offsets[index])
+                            // 暫停檢查
+                            while (isPaused && isPlaying) {
+                                delay(200)
                             }
-                        }
+                            if (!isPlaying) break
 
-                        // 動作後等待 — 取錄製時間差與設定間隔的最大值，不疊加
-                        // 判斷是否為整個播放的最後一個動作（如果是最後一輪的最後一個動作，則不套用間隔限制）
-                        val isLastActionOfLastLoop = (index == actions.size - 1) && (loopCount > 0 && loop == loopCount - 1)
-                        val waitMs = if (!isLastActionOfLastLoop) {
-                            if (index == actions.size - 1) {
-                                // 跨輪等待時間（使用每輪間隔，若為 0 則使用一般點擊間隔）
-                                val base = max(action.delayAfter, if (loopIntervalMs > 0) loopIntervalMs else intervalMs)
-                                if (antiDetection) {
-                                    val jitter = (base * 0.2).toLong()
-                                    base + Random.nextLong(-jitter, jitter + 1)
+                            Log.d("ClickAssistant", "執行動作 $index (${rep + 1}/$repeats 次): ${action.type} (${action.x1}, ${action.y1})")
+
+                            if (action.type == ScriptAction.ActionType.WAIT) {
+                                if (action.duration > 0) delay(action.duration)
+                            } else {
+                                // 在主執行緒執行手勢
+                                withContext(Dispatchers.Main) {
+                                    executeAction(action, offsets[index])
+                                }
+                            }
+
+                            // 動作後等待
+                            val isLastRep = (rep == repeats - 1)
+                            val isLastActionOfLastLoop = (index == actions.size - 1) && isLastLoop && isLastRep
+                            val waitMs = if (!isLastActionOfLastLoop) {
+                                if (index == actions.size - 1 && isLastRep) {
+                                    // 跨輪等待時間（使用每輪間隔，若為 0 則使用一般點擊間隔）
+                                    val base = max(action.delayAfter, if (loopIntervalMs > 0) loopIntervalMs else intervalMs)
+                                    if (antiDetection) {
+                                        val jitter = (base * 0.2).toLong()
+                                        base + Random.nextLong(-jitter, jitter + 1)
+                                    } else {
+                                        base
+                                    }
                                 } else {
-                                    base
+                                    // 一般動作間隔
+                                    val base = max(action.delayAfter, intervalMs)
+                                    if (antiDetection) {
+                                        val jitter = (base * 0.2).toLong()
+                                        base + Random.nextLong(-jitter, jitter + 1)
+                                    } else {
+                                        base
+                                    }
                                 }
                             } else {
-                                // 一般動作間隔
-                                val base = max(action.delayAfter, intervalMs)
-                                if (antiDetection) {
-                                    val jitter = (base * 0.2).toLong()
-                                    base + Random.nextLong(-jitter, jitter + 1)
-                                } else {
-                                    base
-                                }
+                                action.delayAfter
                             }
-                        } else {
-                            action.delayAfter
+                            if (waitMs > 0) delay(waitMs)
                         }
-                        if (waitMs > 0) delay(waitMs)
 
                         withContext(Dispatchers.Main) {
                             onProgress?.invoke(index + 1, actions.size, loop + 1, maxLoops)

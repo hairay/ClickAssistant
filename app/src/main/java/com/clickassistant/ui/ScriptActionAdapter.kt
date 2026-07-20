@@ -48,9 +48,22 @@ class ScriptActionAdapter(
                 "等待 (WAIT)"
             }
         }
-        holder.tvActionType.text = if (action.remark.isNotEmpty()) "$baseTypeLabel · ${action.remark}" else baseTypeLabel
 
-        holder.tvActionDelay.text = "執行後延遲: ${action.delayAfter}ms"
+        val condTag = when (action.runCondition) {
+            com.clickassistant.model.RunCondition.EVERY_RUN -> ""
+            com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> "[僅第1次]"
+            com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> "[僅最後1次]"
+        }
+        val repTag = if (action.repeatCount > 1) "[重複 ${action.repeatCount}次]" else ""
+
+        val extraInfo = listOf(action.remark, repTag, condTag).filter { it.isNotEmpty() }.joinToString(" ")
+        holder.tvActionType.text = if (extraInfo.isNotEmpty()) "$baseTypeLabel · $extraInfo" else baseTypeLabel
+
+        holder.tvActionDelay.text = if (action.repeatCount > 1) {
+            "執行後延遲: ${action.delayAfter}ms (重複 ${action.repeatCount} 次)"
+        } else {
+            "執行後延遲: ${action.delayAfter}ms"
+        }
 
         holder.itemView.setOnClickListener {
             onItemClick(position)
