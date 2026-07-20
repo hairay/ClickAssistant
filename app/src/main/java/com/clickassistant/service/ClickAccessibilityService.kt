@@ -261,49 +261,74 @@ class ClickAccessibilityService : AccessibilityService() {
     }
     /**
      * 搜尋當前畫面的 AccessibilityNodeInfo 節點，查找符合的目標文字/描述/ID
+     * 支援多視窗 (Dialog / Alert / Multi-window)、多欄位 (Text / Description / Hint / Tooltip) 與重試機制
      */
     private fun findTargetNodeOnScreen(target: String, mode: ConditionMatchMode): PointF? {
-        if (target.isBlank()) return null
-        val rootNode = rootInActiveWindow ?: return null
+        val cleanTarget = target.trim()
+        if (cleanTarget.isEmpty()) return null
 
-        fun searchNode(node: AccessibilityNodeInfo?): PointF? {
-            if (node == null) return null
+        // 重試最多 3 次（間隔 150ms），因應彈窗或新頁面繪製時間差
+        for (attempt in 0 until 3) {
+            val roots = mutableListOf<AccessibilityNodeInfo>()
+            try {
+                rootInActiveWindow?.let { roots.add(it) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    windows?.forEach { win ->
+                        win.root?.let { r ->
+                            if (!roots.contains(r)) roots.add(r)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
 
-            val isMatched = when (mode) {
-                ConditionMatchMode.TEXT_CONTAINS -> {
-                    val textStr = node.text?.toString() ?: ""
-                    val descStr = node.contentDescription?.toString() ?: ""
-                    textStr.contains(target, ignoreCase = true) || descStr.contains(target, ignoreCase = true)
-                }
-                ConditionMatchMode.VIEW_ID_MATCH -> {
-                    val idStr = node.viewIdResourceName ?: ""
-                    idStr.contains(target, ignoreCase = true)
-                }
+            for (root in roots) {
+                val foundPt = searchInNodeTree(root, cleanTarget, mode)
+                if (foundPt != null) return foundPt
             }
 
-            if (isMatched) {
-                val rect = Rect()
-                node.getBoundsInScreen(rect)
-                if (rect.width() > 0 && rect.height() > 0) {
-                    val pt = PointF(rect.centerX().toFloat(), rect.centerY().toFloat())
-                    try { node.recycle() } catch (_: Exception) {}
-                    return pt
-                }
+            if (attempt < 2) {
+                try { Thread.sleep(150) } catch (_: Exception) {}
             }
+        }
+        return null
+    }
 
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i)
-                val res = searchNode(child)
-                if (res != null) {
-                    try { node.recycle() } catch (_: Exception) {}
-                    return res
-                }
+    private fun searchInNodeTree(node: AccessibilityNodeInfo?, target: String, mode: ConditionMatchMode): PointF? {
+        if (node == null) return null
+
+        val isMatched = when (mode) {
+            ConditionMatchMode.TEXT_CONTAINS -> {
+                val textStr = node.text?.toString()?.trim() ?: ""
+                val descStr = node.contentDescription?.toString()?.trim() ?: ""
+                val hintStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim() ?: "" else ""
+                val tooltipStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.tooltipText?.toString()?.trim() ?: "" else ""
+
+                textStr.contains(target, ignoreCase = true) ||
+                descStr.contains(target, ignoreCase = true) ||
+                hintStr.contains(target, ignoreCase = true) ||
+                tooltipStr.contains(target, ignoreCase = true)
             }
-            try { node.recycle() } catch (_: Exception) {}
-            return null
+            ConditionMatchMode.VIEW_ID_MATCH -> {
+                val idStr = node.viewIdResourceName ?: ""
+                idStr.contains(target, ignoreCase = true)
+            }
         }
 
-        return searchNode(rootNode)
+        if (isMatched) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (rect.width() > 0 && rect.height() > 0) {
+                return PointF(rect.centerX().toFloat(), rect.centerY().toFloat())
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val res = searchInNodeTree(child, target, mode)
+            if (res != null) return res
+        }
+
+        return null
     }
 
     private fun executeAction(action: ScriptAction, offset: Int, currentRun: Int) {
