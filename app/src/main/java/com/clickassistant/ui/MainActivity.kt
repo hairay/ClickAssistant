@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     ) { updateOverlayStatus() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO)
         super.onCreate(savedInstanceState)
         instance = this
         setContentView(R.layout.activity_main)

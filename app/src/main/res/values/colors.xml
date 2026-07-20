@@ -8,10 +8,11 @@
     <color name="teal_700">#FF0369A1</color> <!-- Premium Dark Cyan -->
     
     <!-- Standard colors -->
-    <color name="black">#FF0F172A</color> <!-- Slate 900 (Much softer and more premium than pure black) -->
+    <color name="black">#FF0F172A</color> <!-- Slate 900 (High contrast dark slate) -->
     <color name="white">#FFFFFFFF</color>
-    <color name="gray">#FF576880</color> <!-- Slate 600 (Highly readable dark gray, excellent contrast!) -->
-    <color name="light_gray">#FFF1F5F9</color> <!-- Slate 100 (Clean, modern light background) -->
+    <color name="gray">#FF334155</color> <!-- Slate 700 (High contrast dark gray - ultra readable!) -->
+    <color name="light_gray">#FFF8FAFC</color> <!-- Slate 50 (Clean, modern bright light background) -->
+    <color name="card_bg">#FFFFFFFF</color> <!-- Crisp Pure White Card Background -->
     
     <!-- Status colors -->
     <color name="red">#FFEF4444</color> <!-- Coral Red -->
