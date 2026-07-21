@@ -43,7 +43,15 @@ class ClickAccessibilityService : AccessibilityService() {
     var onProgress: ((currentStep: Int, totalSteps: Int, currentLoop: Int, totalLoops: Int) -> Unit)? = null
     var onFinished: (() -> Unit)? = null
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    @Volatile var lastActiveAppPackageName: String = ""
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val pkg = event.packageName?.toString() ?: ""
+        if (pkg.isNotBlank() && pkg != packageName && pkg != "com.android.systemui" && pkg != "android") {
+            lastActiveAppPackageName = pkg
+        }
+    }
 
     override fun onInterrupt() {
         stopPlayback()
@@ -262,21 +270,34 @@ class ClickAccessibilityService : AccessibilityService() {
     @Volatile var lockedTargetPackageName: String = ""
 
     /**
-     * 取得當前前台操作的 App 包名 (排除點擊助手自身與系統 UI)
+     * 取得當前前台操作的 App 包名 (嚴格排除點擊助手自身與系統 UI)
      */
     fun getCurrentForegroundAppPackage(): String {
-        var fgPkg = rootInActiveWindow?.packageName?.toString() ?: ""
-        if (fgPkg.isBlank() || fgPkg == packageName || fgPkg == "com.android.systemui") {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                windows?.forEach { win ->
-                    val p = win.root?.packageName?.toString() ?: ""
-                    if (p.isNotBlank() && p != packageName && p != "com.android.systemui") {
-                        fgPkg = p
-                    }
-                }
-            }
+        if (lastActiveAppPackageName.isNotBlank()) {
+            return lastActiveAppPackageName
         }
-        return fgPkg
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                // 優先尋找類型為 TYPE_APPLICATION 且包名非點擊助手與系統介面的視窗
+                val appWindows = windows?.filter { win ->
+                    val p = try { win.root?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                    p.isNotBlank() && p != packageName && p != "com.android.systemui" && p != "android"
+                }
+
+                val targetWin = appWindows?.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                    ?: appWindows?.firstOrNull()
+
+                val foundPkg = try { targetWin?.root?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                if (foundPkg.isNotBlank() && foundPkg != packageName) return foundPkg
+            }
+
+            val rootPkg = try { rootInActiveWindow?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+            if (rootPkg.isNotBlank() && rootPkg != packageName && rootPkg != "com.android.systemui" && rootPkg != "android") {
+                return rootPkg
+            }
+        } catch (_: Exception) {}
+
+        return ""
     }
 
     /**
@@ -304,8 +325,10 @@ class ClickAccessibilityService : AccessibilityService() {
 
             try {
                 val nodePkg = try { node.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                val viewId = try { node.viewIdResourceName ?: "" } catch (_: Exception) { "" }
+
                 // 排除點擊助手自身的懸浮控制欄與 UI 節點
-                if (nodePkg == packageName) return
+                if (nodePkg == packageName || viewId.contains("com.clickassistant") || viewId.contains(packageName)) return
 
                 // 若指定了目標 App 包名，則嚴格只掃描該 App 的節點！
                 if (targetPkg != null && targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
@@ -318,7 +341,6 @@ class ClickAccessibilityService : AccessibilityService() {
 
                 val txt = try { node.text?.toString()?.trim() ?: "" } catch (_: Exception) { "" }
                 val desc = try { node.contentDescription?.toString()?.trim() ?: "" } catch (_: Exception) { "" }
-                val viewId = try { node.viewIdResourceName ?: "" } catch (_: Exception) { "" }
                 val cls = try { node.className?.toString() ?: "" } catch (_: Exception) { "" }
 
                 if (txt.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
@@ -390,8 +412,9 @@ class ClickAccessibilityService : AccessibilityService() {
         if (node == null) return null
 
         val nodePkg = node.packageName?.toString() ?: ""
+        val viewId = node.viewIdResourceName ?: ""
         // 排除點擊助手自身的懸浮控制欄與 UI 節點
-        if (nodePkg == packageName) return null
+        if (nodePkg == packageName || viewId.contains("com.clickassistant") || viewId.contains(packageName)) return null
 
         // 若設定了鎖定目標 App 包名，只搜尋該 App 內的節點
         val targetPkg = lockedTargetPackageName
