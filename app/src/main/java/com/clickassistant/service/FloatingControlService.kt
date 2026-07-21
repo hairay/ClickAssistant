@@ -321,19 +321,23 @@ class FloatingControlService : Service() {
     private var touchStartTime = 0L
 
     private fun toggleRecording() {
-        isRecording = !isRecording
-        if (isRecording) {
+        if (!isRecording) {
+            val service = getClickService()
+            if (service == null) {
+                android.widget.Toast.makeText(this, "⚠️ 無障礙服務未連線，請先前往主畫面啟用無障礙服務", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            isRecording = true
             isRecordingDrag = false
             currentActions.clear()
             lastRecordedTime = System.currentTimeMillis()
-            showRecordingDot()
             showSmartCaptureOverlay()
             updatePanelAppearance()
             updateCountDisplay()
             MainActivity.instance?.refreshActionList()
             android.widget.Toast.makeText(this, "🔴 智慧錄製已開啟！請直接在螢幕上點擊或滑動操作...", android.widget.Toast.LENGTH_LONG).show()
         } else {
-            hideRecordingDot()
+            isRecording = false
             hideSmartCaptureOverlay()
             updatePanelAppearance()
             updateCountDisplay()
@@ -344,15 +348,49 @@ class FloatingControlService : Service() {
     private fun stopRecording() {
         if (isRecording) {
             isRecording = false
-            hideRecordingDot()
             hideSmartCaptureOverlay()
             updatePanelAppearance()
         }
     }
 
+    private fun isPointOnView(v: View?, x: Float, y: Float): Boolean {
+        if (v == null || v.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val left = loc[0].toFloat()
+        val top = loc[1].toFloat()
+        val right = left + v.width.toFloat()
+        val bottom = top + v.height.toFloat()
+        return x >= left && x <= right && y >= top && y <= bottom
+    }
+
+    private fun bringFloatingViewToFront() {
+        val v = floatingView ?: return
+        val p = floatingParams ?: return
+        val wm = windowManager ?: return
+        try {
+            wm.removeView(v)
+            wm.addView(v, p)
+        } catch (_: Exception) {}
+    }
+
     private fun showSmartCaptureOverlay() {
         if (smartCaptureView != null) return
         val wm = windowManager ?: return
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.FILL
+        }
 
         val view = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -360,6 +398,11 @@ class FloatingControlService : Service() {
 
         view.setOnTouchListener { _, e ->
             if (!isRecording || isProcessingTouch) return@setOnTouchListener false
+
+            // 關鍵修復 1：若點擊點在懸浮控制欄或浮標上，不進行錄製攔截，讓控制欄按鈕能正常接收點擊（解決無法結束錄製的問題）
+            if (isPointOnView(floatingView, e.rawX, e.rawY) || isPointOnView(dotView, e.rawX, e.rawY)) {
+                return@setOnTouchListener false
+            }
 
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -381,7 +424,9 @@ class FloatingControlService : Service() {
                     val delayAfter = kotlin.math.max(touchStartTime - lastRecordedTime, 200L)
                     lastRecordedTime = touchEndTime
 
+                    val activeDuration: Long
                     if (dist < 25f) {
+                        activeDuration = 120L
                         val action = ScriptAction(
                             type = ScriptAction.ActionType.CLICK,
                             x1 = touchStartX,
@@ -393,10 +438,8 @@ class FloatingControlService : Service() {
                         )
                         currentActions.add(action)
                         vibrate(40)
-
-                        // 即時重播傳遞至底層 App
-                        getClickService()?.performClickGesturePublic(touchStartX, touchStartY)
                     } else {
+                        activeDuration = duration + 50L
                         val action = ScriptAction(
                             type = ScriptAction.ActionType.SWIPE,
                             x1 = touchStartX,
@@ -413,18 +456,34 @@ class FloatingControlService : Service() {
                         )
                         currentActions.add(action)
                         vibrate(60)
-
-                        // 即時重播傳遞至底層 App
-                        getClickService()?.performSwipeGesturePublic(touchStartX, touchStartY, touchEndX, touchEndY, duration)
                     }
 
                     updateCountDisplay()
                     MainActivity.instance?.refreshActionList()
 
-                    // 防抖冷卻：遮蔽由 dispatchGesture 所發出的合成觸控事件，徹底消除無限迴圈！
+                    // 關鍵修復 2：先將捕捉層設為 FLAG_NOT_TOUCHABLE，讓 WindowManagerService 完成視窗狀態更新
+                    try {
+                        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        wm.updateViewLayout(view, lp)
+                    } catch (_: Exception) {}
+
+                    // 延遲 50ms 再發送 dispatchGesture，確保 WMS 已完成 IPC 視窗狀態更新，讓模擬手勢 100% 直達底層 App
                     mainHandler.postDelayed({
+                        if (dist < 25f) {
+                            getClickService()?.performClickGesturePublic(touchStartX, touchStartY)
+                        } else {
+                            getClickService()?.performSwipeGesturePublic(touchStartX, touchStartY, touchEndX, touchEndY, duration)
+                        }
+                    }, 50L)
+
+                    // 待手勢完成後，還原捕捉層可觸控狀態，準備捕捉下一次點擊
+                    mainHandler.postDelayed({
+                        try {
+                            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                            wm.updateViewLayout(view, lp)
+                        } catch (_: Exception) {}
                         isProcessingTouch = false
-                    }, 350L)
+                    }, 50L + activeDuration)
 
                     true
                 }
@@ -432,23 +491,10 @@ class FloatingControlService : Service() {
             }
         }
 
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.FILL
-        }
-
         try {
             wm.addView(view, lp)
             smartCaptureView = view
+            bringFloatingViewToFront()
         } catch (_: Exception) {}
     }
 
