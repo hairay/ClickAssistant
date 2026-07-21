@@ -133,6 +133,8 @@ class FloatingControlService : Service() {
         btnClose.setOnClickListener { stopRecording(); stopSelf() }
     }
 
+    private var inspectorOverlayView: View? = null
+
     private fun showScreenInspectorDialog() {
         vibrate(50)
         val service = ClickAccessibilityServiceManager.instance
@@ -140,6 +142,8 @@ class FloatingControlService : Service() {
             android.widget.Toast.makeText(this, "⚠️ 無障礙服務未連線，無法讀取畫面節點", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+
+        dismissScreenInspector()
 
         // 自動捕捉並鎖定前台目標 App
         val targetAppPkg = service.getCurrentForegroundAppPackage()
@@ -149,11 +153,16 @@ class FloatingControlService : Service() {
 
         val scannedElements = service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
 
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_screen_inspector, null)
+        val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as LayoutInflater
+        val dialogView = inflater.inflate(R.layout.dialog_screen_inspector, null)
+        inspectorOverlayView = dialogView
+
         val rv = dialogView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvScannedElements)
         val tvEmpty = dialogView.findViewById<android.widget.TextView>(R.id.tvEmptyScan)
         val tvSubtitle = dialogView.findViewById<android.widget.TextView>(R.id.tvInspectorSubtitle)
         val tvTargetBadge = dialogView.findViewById<android.widget.TextView>(R.id.tvTargetAppBadge)
+        val btnCloseInspector = dialogView.findViewById<android.widget.Button>(R.id.btnCloseInspector)
+        val btnCloseHeader = dialogView.findViewById<android.widget.Button>(R.id.btnCloseInspectorHeader)
 
         if (targetAppPkg.isNotBlank()) {
             tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
@@ -173,18 +182,37 @@ class FloatingControlService : Service() {
             rv.adapter = com.clickassistant.ui.ScannedElementAdapter(scannedElements)
         }
 
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this, R.style.CustomAlertDialogTheme)
-            .setView(dialogView)
-            .setPositiveButton("關閉", null)
+        val closeListener = View.OnClickListener { dismissScreenInspector() }
+        btnCloseInspector?.setOnClickListener(closeListener)
+        btnCloseHeader?.setOnClickListener(closeListener)
 
-        val alertDialog = builder.create().apply {
-            window?.setType(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-            )
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
         }
-        alertDialog.show()
+
+        try {
+            windowManager?.addView(dialogView, params)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            android.widget.Toast.makeText(this, "無法顯示畫面分析視窗: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dismissScreenInspector() {
+        inspectorOverlayView?.let { v ->
+            try {
+                windowManager?.removeView(v)
+            } catch (_: Exception) {}
+            inspectorOverlayView = null
+        }
     }
 
     private fun returnToMainApp() {
@@ -547,6 +575,7 @@ class FloatingControlService : Service() {
     // ================================================================
 
     override fun onDestroy() {
+        dismissScreenInspector()
         hideRecordingDot()
         floatingView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         floatingView = null; isShowing = false
