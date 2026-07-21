@@ -9,7 +9,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -34,6 +36,8 @@ class FloatingControlService : Service() {
     // 狀態
     private var isRecording = false
     private var isRecordingDrag = false
+    private var isProcessingTouch = false
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingDragX = 0f
     private var pendingDragY = 0f
     private var lastRecordedTime = 0L
@@ -355,7 +359,7 @@ class FloatingControlService : Service() {
         }
 
         view.setOnTouchListener { _, e ->
-            if (!isRecording) return@setOnTouchListener false
+            if (!isRecording || isProcessingTouch) return@setOnTouchListener false
 
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -365,6 +369,7 @@ class FloatingControlService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    isProcessingTouch = true
                     val touchEndTime = System.currentTimeMillis()
                     val touchEndX = e.rawX
                     val touchEndY = e.rawY
@@ -415,6 +420,12 @@ class FloatingControlService : Service() {
 
                     updateCountDisplay()
                     MainActivity.instance?.refreshActionList()
+
+                    // 防抖冷卻：遮蔽由 dispatchGesture 所發出的合成觸控事件，徹底消除無限迴圈！
+                    mainHandler.postDelayed({
+                        isProcessingTouch = false
+                    }, 350L)
+
                     true
                 }
                 else -> true
