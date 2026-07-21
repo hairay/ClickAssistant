@@ -485,6 +485,14 @@ class ClickAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun performClickGesturePublic(x: Float, y: Float) {
+        performClickGesture(x, y)
+    }
+
+    fun performSwipeGesturePublic(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+        performSwipeGesture(x1, y1, x2, y2, duration)
+    }
+
     /**
      * 點擊手勢 — 使用完整路徑確保有效
      */

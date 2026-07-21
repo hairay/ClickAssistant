@@ -308,8 +308,13 @@ class FloatingControlService : Service() {
     }
 
     // ================================================================
-    //  錄製：拖曳懸浮欄到目標位置 → 按 ⊕ 記錄座標
+    //  錄製：智慧全螢幕手勢即時捕捉 ➔ 自動重播傳遞 ➔ 自動記錄
     // ================================================================
+
+    private var smartCaptureView: View? = null
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private var touchStartTime = 0L
 
     private fun toggleRecording() {
         isRecording = !isRecording
@@ -318,18 +323,129 @@ class FloatingControlService : Service() {
             currentActions.clear()
             lastRecordedTime = System.currentTimeMillis()
             showRecordingDot()
+            showSmartCaptureOverlay()
             updatePanelAppearance()
             updateCountDisplay()
             MainActivity.instance?.refreshActionList()
+            android.widget.Toast.makeText(this, "🔴 智慧錄製已開啟！請直接在螢幕上點擊或滑動操作...", android.widget.Toast.LENGTH_LONG).show()
         } else {
             hideRecordingDot()
+            hideSmartCaptureOverlay()
             updatePanelAppearance()
             updateCountDisplay()
+            android.widget.Toast.makeText(this, "✅ 智慧錄製已結束！共完成 ${currentActions.size} 個動作", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun stopRecording() {
-        if (isRecording) { isRecording = false; hideRecordingDot(); updatePanelAppearance() }
+        if (isRecording) {
+            isRecording = false
+            hideRecordingDot()
+            hideSmartCaptureOverlay()
+            updatePanelAppearance()
+        }
+    }
+
+    private fun showSmartCaptureOverlay() {
+        if (smartCaptureView != null) return
+        val wm = windowManager ?: return
+
+        val view = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        view.setOnTouchListener { _, e ->
+            if (!isRecording) return@setOnTouchListener false
+
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchStartX = e.rawX
+                    touchStartY = e.rawY
+                    touchStartTime = System.currentTimeMillis()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val touchEndTime = System.currentTimeMillis()
+                    val touchEndX = e.rawX
+                    val touchEndY = e.rawY
+                    val duration = kotlin.math.max(touchEndTime - touchStartTime, 100L)
+                    val dx = touchEndX - touchStartX
+                    val dy = touchEndY - touchStartY
+                    val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+
+                    val delayAfter = kotlin.math.max(touchStartTime - lastRecordedTime, 200L)
+                    lastRecordedTime = touchEndTime
+
+                    if (dist < 25f) {
+                        val action = ScriptAction(
+                            type = ScriptAction.ActionType.CLICK,
+                            x1 = touchStartX,
+                            y1 = touchStartY,
+                            x1Expr = touchStartX.toInt().toString(),
+                            y1Expr = touchStartY.toInt().toString(),
+                            delayAfter = delayAfter,
+                            remark = "智慧錄製點擊 #${currentActions.size + 1}"
+                        )
+                        currentActions.add(action)
+                        vibrate(40)
+
+                        // 即時重播傳遞至底層 App
+                        getClickService()?.performClickGesturePublic(touchStartX, touchStartY)
+                    } else {
+                        val action = ScriptAction(
+                            type = ScriptAction.ActionType.SWIPE,
+                            x1 = touchStartX,
+                            y1 = touchStartY,
+                            x2 = touchEndX,
+                            y2 = touchEndY,
+                            x1Expr = touchStartX.toInt().toString(),
+                            y1Expr = touchStartY.toInt().toString(),
+                            x2Expr = touchEndX.toInt().toString(),
+                            y2Expr = touchEndY.toInt().toString(),
+                            duration = duration,
+                            delayAfter = delayAfter,
+                            remark = "智慧錄製滑動 #${currentActions.size + 1}"
+                        )
+                        currentActions.add(action)
+                        vibrate(60)
+
+                        // 即時重播傳遞至底層 App
+                        getClickService()?.performSwipeGesturePublic(touchStartX, touchStartY, touchEndX, touchEndY, duration)
+                    }
+
+                    updateCountDisplay()
+                    MainActivity.instance?.refreshActionList()
+                    true
+                }
+                else -> true
+            }
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.FILL
+        }
+
+        try {
+            wm.addView(view, lp)
+            smartCaptureView = view
+        } catch (_: Exception) {}
+    }
+
+    private fun hideSmartCaptureOverlay() {
+        smartCaptureView?.let { v ->
+            try { windowManager?.removeView(v) } catch (_: Exception) {}
+            smartCaptureView = null
+        }
     }
 
     // ================================================================
