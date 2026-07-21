@@ -19,6 +19,10 @@ import android.widget.ImageButton
 import com.clickassistant.R
 import com.clickassistant.model.ScriptAction
 import com.clickassistant.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class FloatingControlService : Service() {
 
@@ -145,14 +149,6 @@ class FloatingControlService : Service() {
 
         dismissScreenInspector()
 
-        // 自動捕捉並鎖定前台目標 App
-        val targetAppPkg = service.getCurrentForegroundAppPackage()
-        if (targetAppPkg.isNotBlank()) {
-            service.lockedTargetPackageName = targetAppPkg
-        }
-
-        val scannedElements = service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
-
         val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as LayoutInflater
         val dialogView = inflater.inflate(R.layout.dialog_screen_inspector, null)
         inspectorOverlayView = dialogView
@@ -164,23 +160,11 @@ class FloatingControlService : Service() {
         val btnCloseInspector = dialogView.findViewById<android.widget.Button>(R.id.btnCloseInspector)
         val btnCloseHeader = dialogView.findViewById<android.widget.Button>(R.id.btnCloseInspectorHeader)
 
-        if (targetAppPkg.isNotBlank()) {
-            tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
-        } else {
-            tvTargetBadge.text = "🌐 掃描範圍: 全畫面所有 App"
-        }
-
-        tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
-
-        if (scannedElements.isEmpty()) {
-            tvEmpty.visibility = View.VISIBLE
-            rv.visibility = View.GONE
-        } else {
-            tvEmpty.visibility = View.GONE
-            rv.visibility = View.VISIBLE
-            rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
-            rv.adapter = com.clickassistant.ui.ScannedElementAdapter(scannedElements)
-        }
+        tvSubtitle.text = "⏳ 正在分析與掃描畫面元素中，請稍候..."
+        tvTargetBadge.text = "🎯 正在檢測目標 App..."
+        tvEmpty.visibility = View.VISIBLE
+        tvEmpty.text = "⏳ 正在掃描畫面元素中..."
+        rv.visibility = View.GONE
 
         val closeListener = View.OnClickListener { dismissScreenInspector() }
         btnCloseInspector?.setOnClickListener(closeListener)
@@ -203,6 +187,44 @@ class FloatingControlService : Service() {
         } catch (e: Exception) {
             e.printStackTrace()
             android.widget.Toast.makeText(this, "無法顯示畫面分析視窗: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // 🌟 在背景執行緒異步掃描，防止凍結 UI 或主執行緒當機
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val targetAppPkg = try { service.getCurrentForegroundAppPackage() } catch (_: Exception) { "" }
+            if (targetAppPkg.isNotBlank()) {
+                service.lockedTargetPackageName = targetAppPkg
+            }
+
+            val scannedElements = try {
+                service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (inspectorOverlayView != dialogView) return@withContext
+
+                if (targetAppPkg.isNotBlank()) {
+                    tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
+                } else {
+                    tvTargetBadge.text = "🌐 掃描範圍: 全畫面所有 App"
+                }
+
+                tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
+
+                if (scannedElements.isEmpty()) {
+                    tvEmpty.visibility = View.VISIBLE
+                    tvEmpty.text = "⚠️ 未能在當前畫面掃描到可讀取的文字或 ID 節點"
+                    rv.visibility = View.GONE
+                } else {
+                    tvEmpty.visibility = View.GONE
+                    rv.visibility = View.VISIBLE
+                    rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this@FloatingControlService)
+                    rv.adapter = com.clickassistant.ui.ScannedElementAdapter(scannedElements)
+                }
+            }
         }
     }
 

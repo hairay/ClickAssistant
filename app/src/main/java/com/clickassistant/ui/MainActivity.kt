@@ -19,6 +19,10 @@ import com.clickassistant.model.ScriptAction
 import com.clickassistant.model.ScriptConfig
 import com.clickassistant.service.ClickAccessibilityServiceManager
 import com.clickassistant.service.FloatingControlService
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.google.android.material.switchmaterial.SwitchMaterial
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -154,37 +158,61 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val targetAppPkg = service.getCurrentForegroundAppPackage()
-        val scannedElements = service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
-
         val dialogView = layoutInflater.inflate(R.layout.dialog_screen_inspector, null)
         val rv = dialogView.findViewById<RecyclerView>(R.id.rvScannedElements)
         val tvEmpty = dialogView.findViewById<TextView>(R.id.tvEmptyScan)
         val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvInspectorSubtitle)
         val tvTargetBadge = dialogView.findViewById<TextView>(R.id.tvTargetAppBadge)
+        val btnCloseHeader = dialogView.findViewById<Button>(R.id.btnCloseInspectorHeader)
+        val btnClose = dialogView.findViewById<Button>(R.id.btnCloseInspector)
 
-        if (targetAppPkg.isNotBlank()) {
-            tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
-        } else {
-            tvTargetBadge.text = "🌐 掃描範圍: 全畫面所有 App"
-        }
+        tvSubtitle.text = "⏳ 正在分析與掃描畫面元素中，請稍候..."
+        tvTargetBadge.text = "🎯 正在檢測目標 App..."
+        tvEmpty.visibility = View.VISIBLE
+        tvEmpty.text = "⏳ 正在掃描畫面元素中..."
+        rv.visibility = View.GONE
 
-        tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
-
-        if (scannedElements.isEmpty()) {
-            tvEmpty.visibility = View.VISIBLE
-            rv.visibility = View.GONE
-        } else {
-            tvEmpty.visibility = View.GONE
-            rv.visibility = View.VISIBLE
-            rv.layoutManager = LinearLayoutManager(this)
-            rv.adapter = ScannedElementAdapter(scannedElements)
-        }
-
-        AlertDialog.Builder(this, R.style.CustomAlertDialogTheme)
+        val alertDialog = AlertDialog.Builder(this, R.style.CustomAlertDialogTheme)
             .setView(dialogView)
             .setPositiveButton("關閉", null)
-            .show()
+            .create()
+
+        btnCloseHeader?.visibility = View.GONE
+        btnClose?.setOnClickListener { alertDialog.dismiss() }
+
+        alertDialog.show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val targetAppPkg = try { service.getCurrentForegroundAppPackage() } catch (_: Exception) { "" }
+            val scannedElements = try {
+                service.scanCurrentScreenElements(targetAppPkg.ifBlank { null })
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            withContext(Dispatchers.Main) {
+                if (!alertDialog.isShowing) return@withContext
+
+                if (targetAppPkg.isNotBlank()) {
+                    tvTargetBadge.text = "🎯 已精確鎖定目標 App: $targetAppPkg"
+                } else {
+                    tvTargetBadge.text = "🌐 掃描範圍: 全畫面所有 App"
+                }
+
+                tvSubtitle.text = "共掃描到 ${scannedElements.size} 個元素！點擊複製即可填入條件判斷。"
+
+                if (scannedElements.isEmpty()) {
+                    tvEmpty.visibility = View.VISIBLE
+                    tvEmpty.text = "⚠️ 未能在當前畫面掃描到可讀取的文字或 ID 節點"
+                    rv.visibility = View.GONE
+                } else {
+                    tvEmpty.visibility = View.GONE
+                    rv.visibility = View.VISIBLE
+                    rv.layoutManager = LinearLayoutManager(this@MainActivity)
+                    rv.adapter = ScannedElementAdapter(scannedElements)
+                }
+            }
+        }
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {

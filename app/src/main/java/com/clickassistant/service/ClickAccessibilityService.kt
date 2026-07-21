@@ -299,50 +299,54 @@ class ClickAccessibilityService : AccessibilityService() {
             }
         } catch (_: Exception) {}
 
-        fun traverse(node: AccessibilityNodeInfo?) {
-            if (node == null) return
+        fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 30) return
 
-            val nodePkg = node.packageName?.toString() ?: ""
-            // 排除點擊助手自身的懸浮控制欄與 UI 節點
-            if (nodePkg == packageName) return
+            try {
+                val nodePkg = try { node.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                // 排除點擊助手自身的懸浮控制欄與 UI 節點
+                if (nodePkg == packageName) return
 
-            // 若指定了目標 App 包名，則嚴格只掃描該 App 的節點！
-            if (targetPkg != null && targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
-                for (i in 0 until node.childCount) {
-                    traverse(node.getChild(i))
+                // 若指定了目標 App 包名，則嚴格只掃描該 App 的節點！
+                if (targetPkg != null && targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
+                    val count = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until count) {
+                        try { traverse(node.getChild(i), depth + 1) } catch (_: Exception) {}
+                    }
+                    return
                 }
-                return
-            }
 
-            val txt = node.text?.toString()?.trim() ?: ""
-            val desc = node.contentDescription?.toString()?.trim() ?: ""
-            val viewId = node.viewIdResourceName ?: ""
-            val cls = node.className?.toString() ?: ""
+                val txt = try { node.text?.toString()?.trim() ?: "" } catch (_: Exception) { "" }
+                val desc = try { node.contentDescription?.toString()?.trim() ?: "" } catch (_: Exception) { "" }
+                val viewId = try { node.viewIdResourceName ?: "" } catch (_: Exception) { "" }
+                val cls = try { node.className?.toString() ?: "" } catch (_: Exception) { "" }
 
-            if (txt.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
-                val rect = Rect()
-                node.getBoundsInScreen(rect)
-                if (rect.width() > 0 && rect.height() > 0) {
-                    val elem = com.clickassistant.model.ScannedElement(
-                        text = txt,
-                        contentDesc = desc,
-                        viewId = viewId,
-                        className = cls,
-                        bounds = rect
-                    )
-                    if (!resultList.any { it.text == txt && it.contentDesc == desc && it.viewId == viewId && it.bounds == rect }) {
-                        resultList.add(elem)
+                if (txt.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
+                    val rect = Rect()
+                    try { node.getBoundsInScreen(rect) } catch (_: Exception) {}
+                    if (rect.width() > 0 && rect.height() > 0) {
+                        val elem = com.clickassistant.model.ScannedElement(
+                            text = txt,
+                            contentDesc = desc,
+                            viewId = viewId,
+                            className = cls,
+                            bounds = rect
+                        )
+                        if (!resultList.any { it.text == txt && it.contentDesc == desc && it.viewId == viewId && it.bounds == rect }) {
+                            resultList.add(elem)
+                        }
                     }
                 }
-            }
 
-            for (i in 0 until node.childCount) {
-                traverse(node.getChild(i))
-            }
+                val count = try { node.childCount } catch (_: Exception) { 0 }
+                for (i in 0 until count) {
+                    try { traverse(node.getChild(i), depth + 1) } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
         }
 
         for (root in roots) {
-            traverse(root)
+            traverse(root, 0)
         }
 
         return resultList
