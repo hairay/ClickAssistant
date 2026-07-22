@@ -364,6 +364,16 @@ class FloatingControlService : Service() {
     private var touchStartY = 0f
     private var touchStartTime = 0L
 
+    private fun getScreenDimensions(): Pair<Int, Int> {
+        val service = getClickService()
+        if (service != null) {
+            val p = service.getScreenSize()
+            return Pair(p.x.toInt(), p.y.toInt())
+        }
+        val dm = resources.displayMetrics
+        return Pair(dm.widthPixels, dm.heightPixels)
+    }
+
     private fun toggleRecording() {
         if (!isRecording) {
             val service = getClickService()
@@ -374,12 +384,22 @@ class FloatingControlService : Service() {
             isRecording = true
             isRecordingDrag = false
             currentActions.clear()
+
+            // 🌟 錄製時自動將迴圈次數改成 1，方便播放驗證
+            configLoopCount = 1
+            loopCount = 1
+            MainActivity.instance?.updateLoopCountUI(1)
+
+            // 🌟 記錄螢幕寬高解析度
+            val (screenW, screenH) = getScreenDimensions()
+            recordedScreenInfo = "錄製螢幕解析度: ${screenW}x${screenH}"
+
             lastRecordedTime = System.currentTimeMillis()
             showSmartCaptureOverlay()
             updatePanelAppearance()
             updateCountDisplay()
             MainActivity.instance?.refreshActionList()
-            android.widget.Toast.makeText(this, "🔴 智慧錄製已開啟！請直接在螢幕上點擊或滑動操作...", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, "🔴 智慧錄製已開啟 (螢幕: ${screenW}x${screenH}，迴圈次數自動設為 1)！", android.widget.Toast.LENGTH_LONG).show()
         } else {
             isRecording = false
             hideSmartCaptureOverlay()
@@ -468,17 +488,20 @@ class FloatingControlService : Service() {
                     val delayAfter = kotlin.math.max(touchStartTime - lastRecordedTime, 200L)
                     lastRecordedTime = touchEndTime
 
+                    val (screenW, screenH) = getScreenDimensions()
                     val activeDuration: Long
                     if (dist < 25f) {
                         activeDuration = 120L
                         val action = ScriptAction(
                             type = ScriptAction.ActionType.CLICK,
+                            screenWidth = screenW,
+                            screenHeight = screenH,
                             x1 = touchStartX,
                             y1 = touchStartY,
                             x1Expr = touchStartX.toInt().toString(),
                             y1Expr = touchStartY.toInt().toString(),
                             delayAfter = delayAfter,
-                            remark = "智慧錄製點擊 #${currentActions.size + 1}"
+                            remark = "智慧錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
                         )
                         currentActions.add(action)
                         vibrate(40)
@@ -486,6 +509,8 @@ class FloatingControlService : Service() {
                         activeDuration = duration + 50L
                         val action = ScriptAction(
                             type = ScriptAction.ActionType.SWIPE,
+                            screenWidth = screenW,
+                            screenHeight = screenH,
                             x1 = touchStartX,
                             y1 = touchStartY,
                             x2 = touchEndX,
@@ -496,7 +521,7 @@ class FloatingControlService : Service() {
                             y2Expr = touchEndY.toInt().toString(),
                             duration = duration,
                             delayAfter = delayAfter,
-                            remark = "智慧錄製滑動 #${currentActions.size + 1}"
+                            remark = "智慧錄製滑動 #${currentActions.size + 1} (${screenW}x${screenH})"
                         )
                         currentActions.add(action)
                         vibrate(60)
@@ -628,10 +653,12 @@ class FloatingControlService : Service() {
                 currentActions[currentActions.size - 1] = last.copy(delayAfter = diff)
             }
         }
+        val (screenW, screenH) = getScreenDimensions()
         currentActions.add(ScriptAction(
             type = ScriptAction.ActionType.CLICK,
             x1 = cx.toFloat(), y1 = cy.toFloat(),
-            delayAfter = 0L
+            delayAfter = 0L,
+            remark = "錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
         ))
         lastRecordedTime = now
         vibrate(30)
@@ -682,11 +709,13 @@ class FloatingControlService : Service() {
                     currentActions[currentActions.size - 1] = last.copy(delayAfter = diff)
                 }
             }
+            val (screenW, screenH) = getScreenDimensions()
             currentActions.add(ScriptAction(
                 type = ScriptAction.ActionType.SWIPE,
                 x1 = pendingDragX, y1 = pendingDragY,
                 x2 = ex, y2 = ey,
-                duration = 200L, delayAfter = 0L
+                duration = 200L, delayAfter = 0L,
+                remark = "錄製滑動 #${currentActions.size + 1} (${screenW}x${screenH})"
             ))
             isRecordingDrag = false
             lastRecordedTime = System.currentTimeMillis()
@@ -707,7 +736,13 @@ class FloatingControlService : Service() {
                     currentActions[currentActions.size - 1] = last.copy(delayAfter = diff)
                 }
             }
-            currentActions.add(ScriptAction(type = ScriptAction.ActionType.CLICK, x1 = cx, y1 = cy, delayAfter = 0L))
+            val (screenW, screenH) = getScreenDimensions()
+            currentActions.add(ScriptAction(
+                type = ScriptAction.ActionType.CLICK,
+                x1 = cx, y1 = cy,
+                delayAfter = 0L,
+                remark = "錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
+            ))
             lastRecordedTime = now
             flashAddButton()
             updateCountDisplay()
@@ -717,7 +752,13 @@ class FloatingControlService : Service() {
             val ss = service?.getScreenSize()
             val x = ss?.x?.div(2) ?: 540f
             val y = ss?.y?.div(2) ?: 960f
-            currentActions.add(ScriptAction(type = ScriptAction.ActionType.CLICK, x1 = x, y1 = y, delayAfter = 0L))
+            val (screenW, screenH) = getScreenDimensions()
+            currentActions.add(ScriptAction(
+                type = ScriptAction.ActionType.CLICK,
+                x1 = x, y1 = y,
+                delayAfter = 0L,
+                remark = "手動新增點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
+            ))
             flashAddButton()
             updateCountDisplay()
             MainActivity.instance?.refreshActionList()
@@ -862,6 +903,7 @@ class FloatingControlService : Service() {
         @JvmStatic var configLoopIntervalMs: Long = 0L
         @JvmStatic var configRandomOffset: Int = 0
         @JvmStatic var configAntiDetection: Boolean = false
+        @JvmStatic var recordedScreenInfo: String = ""
         @Volatile var instance: FloatingControlService? = null
     }
 

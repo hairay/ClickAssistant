@@ -320,6 +320,16 @@
                         android:background="@drawable/edit_text_bg" />
                 </LinearLayout>
 
+                <TextView
+                    android:id="@+id/tvScriptDescription"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="📐 腳本參考解析度: 尚未錄製"
+                    android:textSize="13sp"
+                    android:textColor="@color/gray"
+                    android:paddingStart="4dp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etRandomOffset: EditText
     private lateinit var switchAntiDetection: SwitchMaterial
     private lateinit var etScriptName: EditText
+    private lateinit var tvScriptDescription: TextView
     private lateinit var btnSaveScript: Button
     private lateinit var btnLoadScript: Button
     private lateinit var btnDeleteScript: Button
@@ -120,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         etRandomOffset = findViewById(R.id.etRandomOffset)
         switchAntiDetection = findViewById(R.id.switchAntiDetection)
         etScriptName = findViewById(R.id.etScriptName)
+        tvScriptDescription = findViewById(R.id.tvScriptDescription)
         btnSaveScript = findViewById(R.id.btnSaveScript)
         btnLoadScript = findViewById(R.id.btnLoadScript)
         btnDeleteScript = findViewById(R.id.btnDeleteScript)
@@ -258,13 +260,25 @@ class MainActivity : AppCompatActivity() {
     private fun updateActionCountFromService() {
         val actions = FloatingControlService.currentActions
         val count = actions.size
+        val desc = FloatingControlService.recordedScreenInfo.ifBlank {
+            val dm = resources.displayMetrics
+            "錄製螢幕解析度: ${dm.widthPixels}x${dm.heightPixels}"
+        }
+        tvScriptDescription.text = "📐 $desc"
+
         if (count == 0) {
-            tvActionCount.text = "尚無動作 — 開啟懸浮欄後錄製或新增"
+            tvActionCount.text = "尚無動作 — 開啟懸浮欄後錄製或新增 ($desc)"
             rvActions.visibility = View.GONE
         } else {
-            tvActionCount.text = "共 $count 個動作（點擊項目可進行編輯）"
+            tvActionCount.text = "共 $count 個動作 · $desc"
             rvActions.visibility = View.VISIBLE
             actionAdapter.updateData(actions.toList())
+        }
+    }
+
+    fun updateLoopCountUI(count: Int) {
+        runOnUiThread {
+            etLoopCount.setText(count.toString())
         }
     }
 
@@ -351,8 +365,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val desc = FloatingControlService.recordedScreenInfo.ifBlank {
+            val dm = resources.displayMetrics
+            "錄製螢幕解析度: ${dm.widthPixels}x${dm.heightPixels}"
+        }
+
         val config = ScriptConfig(
             name = name,
+            description = desc,
             actions = actions,
             intervalMs = etInterval.text.toString().toLongOrNull() ?: 500L,
             loopCount = etLoopCount.text.toString().toIntOrNull() ?: 1,
@@ -362,7 +382,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (repository.save(config)) {
-            Toast.makeText(this, "✅ 已儲存「$name」（${actions.size} 個動作）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "✅ 已儲存「$name」（${actions.size} 個動作 | $desc）", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(this, "❌ 儲存失敗", Toast.LENGTH_SHORT).show()
         }
@@ -378,9 +398,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val displayItems = names.map { name ->
+            val cfg = repository.load(name)
+            val desc = cfg?.description ?: ""
+            if (desc.isNotBlank()) "$name (${cfg?.actions?.size ?: 0}個動作 · $desc)" else "$name (${cfg?.actions?.size ?: 0}個動作)"
+        }.toTypedArray()
+
         AlertDialog.Builder(this)
             .setTitle("📂 選擇要載入的腳本")
-            .setItems(names.toTypedArray()) { _, which ->
+            .setItems(displayItems) { _, which ->
                 loadScript(names[which])
             }
             .setNegativeButton("取消", null)
@@ -404,6 +430,12 @@ class MainActivity : AppCompatActivity() {
         etRandomOffset.setText(config.randomOffset.toString())
         switchAntiDetection.isChecked = config.antiDetection
 
+        val desc = config.description.ifBlank {
+            "錄製螢幕解析度: 未標記"
+        }
+        FloatingControlService.recordedScreenInfo = desc
+        tvScriptDescription.text = "📐 $desc"
+
         // 把動作與設定寫入 FloatingControlService 的靜態變數
         FloatingControlService.currentActions.clear()
         FloatingControlService.currentActions.addAll(config.actions)
@@ -415,7 +447,7 @@ class MainActivity : AppCompatActivity() {
 
         updateActionCountFromService()
         FloatingControlService.instance?.refreshUI()
-        Toast.makeText(this, "✅ 已載入「$name」（${config.actions.size} 個動作）", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "✅ 已載入「$name」（${config.actions.size} 個動作 | $desc）", Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -454,8 +486,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val name = etScriptName.text.toString().trim().ifEmpty { "unnamed" }
+        val desc = FloatingControlService.recordedScreenInfo.ifBlank {
+            val dm = resources.displayMetrics
+            "錄製螢幕解析度: ${dm.widthPixels}x${dm.heightPixels}"
+        }
         val config = ScriptConfig(
             name = name,
+            description = desc,
             actions = actions.toList(),
             intervalMs = etInterval.text.toString().toLongOrNull() ?: 500L,
             loopCount = etLoopCount.text.toString().toIntOrNull() ?: 1,

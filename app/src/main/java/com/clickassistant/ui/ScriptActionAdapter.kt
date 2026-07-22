@@ -36,15 +36,18 @@ class ScriptActionAdapter(
         // Traditional Chinese labels
         val baseTypeLabel = when (action.type) {
             ScriptAction.ActionType.CLICK -> {
-                holder.tvActionDetails.text = "座標: (${action.x1Expr}, ${action.y1Expr})"
+                val rmk = if (action.remark.isNotBlank()) " | 備註: ${action.remark}" else ""
+                holder.tvActionDetails.text = "座標: (${action.x1Expr}, ${action.y1Expr})$rmk"
                 "點擊 (CLICK)"
             }
             ScriptAction.ActionType.SWIPE -> {
-                holder.tvActionDetails.text = "起點: (${action.x1Expr}, ${action.y1Expr}) ➔ 終點: (${action.x2Expr}, ${action.y2Expr}) [${action.duration}ms]"
+                val rmk = if (action.remark.isNotBlank()) " | 備註: ${action.remark}" else ""
+                holder.tvActionDetails.text = "起點: (${action.x1Expr}, ${action.y1Expr}) ➔ 終點: (${action.x2Expr}, ${action.y2Expr}) [${action.duration}ms]$rmk"
                 "滑動 (SWIPE)"
             }
             ScriptAction.ActionType.WAIT -> {
-                holder.tvActionDetails.text = "持續時間: ${action.duration}ms"
+                val rmk = if (action.remark.isNotBlank()) " | 備註: ${action.remark}" else ""
+                holder.tvActionDetails.text = "持續時間: ${action.duration}ms$rmk"
                 "等待 (WAIT)"
             }
             ScriptAction.ActionType.CONDITION -> {
@@ -59,7 +62,8 @@ class ScriptActionAdapter(
                     com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> "未命中: 停止"
                     else -> "未命中: 繼續"
                 }
-                holder.tvActionDetails.text = "搜尋「${action.targetText}」 ➔ $matchDesc | $missDesc"
+                val rmk = if (action.remark.isNotBlank()) " | 備註: ${action.remark}" else ""
+                holder.tvActionDetails.text = "搜尋「${action.targetText}」 ➔ $matchDesc | $missDesc$rmk"
                 "🔍 條件判斷 (IF)"
             }
         }

@@ -35,6 +35,8 @@ enum class MatchResultAction {
  */
 data class ScriptAction(
     val type: ActionType,
+    val screenWidth: Int = 1080,
+    val screenHeight: Int = 2400,
     val x1: Float = 0f,
     val y1: Float = 0f,
     val x2: Float = x1,
@@ -78,14 +80,16 @@ data class ScriptAction(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("type", type.name)
+        put("screenWidth", screenWidth)
+        put("screenHeight", screenHeight)
         put("x1Expr", x1Expr)
         put("y1Expr", y1Expr)
         put("x2Expr", x2Expr)
         put("y2Expr", y2Expr)
-        put("x1", getCalculatedX1(1).toDouble())
-        put("y1", getCalculatedY1(1).toDouble())
-        put("x2", getCalculatedX2(1).toDouble())
-        put("y2", getCalculatedY2(1).toDouble())
+        put("x1", getCalculatedX1(1, screenWidth, screenHeight).toDouble())
+        put("y1", getCalculatedY1(1, screenWidth, screenHeight).toDouble())
+        put("x2", getCalculatedX2(1, screenWidth, screenHeight).toDouble())
+        put("y2", getCalculatedY2(1, screenWidth, screenHeight).toDouble())
         put("duration", duration)
         put("delayAfter", delayAfter)
         put("remark", remark)
@@ -102,6 +106,8 @@ data class ScriptAction(
     companion object {
         fun fromJson(json: JSONObject): ScriptAction {
             val type = ActionType.valueOf(json.getString("type"))
+            val sw = json.optInt("screenWidth", 1080)
+            val sh = json.optInt("screenHeight", 2400)
             val runCondStr = json.optString("runCondition", "EVERY_RUN")
             val runCond = try { RunCondition.valueOf(runCondStr) } catch (_: Exception) { RunCondition.EVERY_RUN }
             val repCount = json.optInt("repeatCount", 1).coerceAtLeast(1)
@@ -125,8 +131,17 @@ data class ScriptAction(
             val x2Expr = json.optString("x2Expr", x2Val.toInt().toString())
             val y2Expr = json.optString("y2Expr", y2Val.toInt().toString())
 
+            val rawRemark = json.optString("remark", "")
+            val finalRemark = if (rawRemark.isNotBlank() && !rawRemark.contains("x")) {
+                "$rawRemark (${sw}x${sh})"
+            } else {
+                rawRemark
+            }
+
             return ScriptAction(
                 type = type,
+                screenWidth = sw,
+                screenHeight = sh,
                 x1 = x1Val,
                 y1 = y1Val,
                 x2 = x2Val,
@@ -137,7 +152,7 @@ data class ScriptAction(
                 y2Expr = y2Expr,
                 duration = json.optLong("duration", 0L),
                 delayAfter = json.optLong("delayAfter", 0L),
-                remark = json.optString("remark", ""),
+                remark = finalRemark,
                 runCondition = runCond,
                 repeatCount = repCount,
                 conditionMode = condMode,
@@ -162,6 +177,9 @@ data class ScriptAction(
  */
 data class ScriptConfig(
     val name: String = "default",
+    val description: String = "", // 腳本說明/參考資訊 (如螢幕解析度 1080x2400)
+    val screenWidth: Int = 1080,
+    val screenHeight: Int = 2400,
     val actions: List<ScriptAction> = emptyList(),
     val intervalMs: Long = 500L,
     val loopCount: Int = 1,       // 0 = 無限
@@ -171,6 +189,9 @@ data class ScriptConfig(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name)
+        put("description", description.ifBlank { "錄製螢幕解析度: ${screenWidth}x${screenHeight}" })
+        put("screenWidth", screenWidth)
+        put("screenHeight", screenHeight)
         put("intervalMs", intervalMs)
         put("loopCount", loopCount)
         put("loopIntervalMs", loopIntervalMs)
@@ -182,6 +203,13 @@ data class ScriptConfig(
     companion object {
         fun fromJson(json: JSONObject): ScriptConfig = ScriptConfig(
             name = json.getString("name"),
+            description = json.optString("description", "").ifBlank {
+                val sw = json.optInt("screenWidth", 1080)
+                val sh = json.optInt("screenHeight", 2400)
+                "錄製螢幕解析度: ${sw}x${sh}"
+            },
+            screenWidth = json.optInt("screenWidth", 1080),
+            screenHeight = json.optInt("screenHeight", 2400),
             intervalMs = json.getLong("intervalMs"),
             loopCount = json.getInt("loopCount"),
             loopIntervalMs = json.optLong("loopIntervalMs", 0L),
