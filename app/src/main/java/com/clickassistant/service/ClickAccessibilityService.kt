@@ -1,0 +1,555 @@
+package com.clickassistant.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
+import com.clickassistant.model.ConditionMatchMode
+import com.clickassistant.model.MatchResultAction
+import com.clickassistant.model.ScriptAction
+import com.clickassistant.ui.MainActivity
+import kotlinx.coroutines.*
+import kotlin.math.max
+import kotlin.random.Random
+
+/**
+ * 無障礙服務 — 實際執行手勢點擊的核心引擎
+ */
+class ClickAccessibilityService : AccessibilityService() {
+
+    private var playbackJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var uiHandler: Handler? = null
+
+    @Volatile
+    var isPlaying = false
+        private set
+
+    @Volatile
+    var isPaused = false
+        private set
+
+    var onProgress: ((currentStep: Int, totalSteps: Int, currentLoop: Int, totalLoops: Int) -> Unit)? = null
+    var onFinished: (() -> Unit)? = null
+
+    @Volatile var lastActiveAppPackageName: String = ""
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val pkg = event.packageName?.toString() ?: ""
+        if (pkg.isNotBlank() && pkg != packageName && pkg != "com.android.systemui" && pkg != "android") {
+            lastActiveAppPackageName = pkg
+        }
+    }
+
+    override fun onInterrupt() {
+        stopPlayback()
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        ClickAccessibilityServiceManager.instance = this
+        uiHandler = Handler(Looper.getMainLooper())
+        Log.d("ClickAssistant", "=== 無障礙服務已連線 ===")
+        MainActivity.instance?.runOnUiThread {
+            MainActivity.instance?.updateServiceStatusPublic()
+        }
+    }
+
+    override fun onDestroy() {
+        stopPlayback()
+        scope.cancel()
+        ClickAccessibilityServiceManager.instance = null
+        MainActivity.instance?.runOnUiThread {
+            MainActivity.instance?.updateServiceStatusPublic()
+        }
+        super.onDestroy()
+    }
+
+    fun getScreenSize(): PointF {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val metrics = DisplayMetrics()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.defaultDisplay.getRealMetrics(metrics)
+        } else {
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+        }
+        return PointF(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
+    }
+
+    /**
+     * 播放一組動作
+     */
+    fun playActions(
+        actions: List<ScriptAction>,
+        intervalMs: Long = 500L,
+        loopCount: Int = 1,
+        loopIntervalMs: Long = 0L,
+        randomOffset: Int = 0,
+        antiDetection: Boolean = false
+    ) {
+        if (actions.isEmpty()) {
+            showToast("沒有動作可播放")
+            return
+        }
+
+        stopPlayback()
+
+        // 預先計算隨機偏移（同一動作在各輪使用相同偏移，避免跨輪位置跳動）
+        val offsets = if (randomOffset > 0)
+            actions.map { Random.nextInt(-randomOffset, randomOffset + 1) }
+        else
+            List(actions.size) { 0 }
+
+        Log.d("ClickAssistant", "playActions: ${actions.size} 個動作, ${loopCount} 次, interval=${intervalMs}ms, loopInterval=${loopIntervalMs}ms")
+        showToast("播放開始：${actions.size} 個動作")
+
+        isPlaying = true
+        isPaused = false
+
+        playbackJob = scope.launch {
+            try {
+                var loop = 0
+                val maxLoops = if (loopCount <= 0) Int.MAX_VALUE else loopCount
+
+                while (loop < maxLoops && isPlaying) {
+                    Log.d("ClickAssistant", "第 ${loop + 1} 輪")
+                    val isFirstLoop = (loop == 0)
+                    val isLastLoop = (loopCount > 0 && loop == loopCount - 1)
+
+                    var index = 0
+                    while (index < actions.size && isPlaying) {
+                        val action = actions[index]
+                        var jumpTarget: Int? = null
+
+                        // 判斷當前輪次是否需要執行該動作
+                        val shouldRun = when (action.runCondition) {
+                            com.clickassistant.model.RunCondition.EVERY_RUN -> true
+                            com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> isFirstLoop
+                            com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> isLastLoop
+                        }
+                        if (!shouldRun) {
+                            index++
+                            continue
+                        }
+
+                        val repeats = action.repeatCount.coerceAtLeast(1)
+                        for (rep in 0 until repeats) {
+                            if (!isPlaying) break
+
+                            // 暫停檢查
+                            while (isPaused && isPlaying) {
+                                delay(200)
+                            }
+                            if (!isPlaying) break
+
+                            Log.d("ClickAssistant", "執行動作 $index (${rep + 1}/$repeats 次): ${action.type}")
+
+                            if (action.type == ScriptAction.ActionType.WAIT) {
+                                if (action.duration > 0) delay(action.duration)
+                            } else if (action.type == ScriptAction.ActionType.CONDITION) {
+                                val targetPt = withContext(Dispatchers.Main) {
+                                    findTargetNodeOnScreen(action.targetText, action.conditionMode)
+                                }
+                                if (targetPt != null) {
+                                    Log.d("ClickAssistant", "條件 [${action.targetText}] 匹配成功 於 (${targetPt.x}, ${targetPt.y})")
+                                    when (action.onMatchAction) {
+                                        MatchResultAction.CLICK_MATCHED_TARGET -> {
+                                            withContext(Dispatchers.Main) {
+                                                performClickGesture(targetPt.x, targetPt.y)
+                                            }
+                                        }
+                                        MatchResultAction.GOTO_STEP -> {
+                                            jumpTarget = (action.onMatchGotoStep - 1).coerceIn(0, actions.size - 1)
+                                        }
+                                        MatchResultAction.STOP_SCRIPT -> {
+                                            isPlaying = false
+                                        }
+                                        MatchResultAction.CONTINUE -> {}
+                                    }
+                                } else {
+                                    Log.d("ClickAssistant", "條件 [${action.targetText}] 未找到 (未命中)")
+                                    when (action.onMissAction) {
+                                        MatchResultAction.GOTO_STEP -> {
+                                            jumpTarget = (action.onMissGotoStep - 1).coerceIn(0, actions.size - 1)
+                                        }
+                                        MatchResultAction.STOP_SCRIPT -> {
+                                            isPlaying = false
+                                        }
+                                        else -> {}
+                                    }
+                                }
+                            } else {
+                                // 在主執行緒執行手勢
+                                withContext(Dispatchers.Main) {
+                                    executeAction(action, offsets.getOrElse(index) { 0 }, loop + 1)
+                                }
+                            }
+
+                            // 動作後等待
+                            val isLastRep = (rep == repeats - 1)
+                            val isLastActionOfLastLoop = (index == actions.size - 1) && isLastLoop && isLastRep
+                            val waitMs = if (!isLastActionOfLastLoop) {
+                                if (index == actions.size - 1 && isLastRep) {
+                                    val base = max(action.delayAfter, if (loopIntervalMs > 0) loopIntervalMs else intervalMs)
+                                    if (antiDetection) {
+                                        val jitter = (base * 0.2).toLong()
+                                        base + Random.nextLong(-jitter, jitter + 1)
+                                    } else {
+                                        base
+                                    }
+                                } else {
+                                    val base = max(action.delayAfter, intervalMs)
+                                    if (antiDetection) {
+                                        val jitter = (base * 0.2).toLong()
+                                        base + Random.nextLong(-jitter, jitter + 1)
+                                    } else {
+                                        base
+                                    }
+                                }
+                            } else {
+                                action.delayAfter
+                            }
+                            if (waitMs > 0) delay(waitMs)
+                        }
+
+                        withContext(Dispatchers.Main) {
+                            onProgress?.invoke(index + 1, actions.size, loop + 1, maxLoops)
+                        }
+
+                        index = jumpTarget ?: (index + 1)
+                    }
+                    loop++
+                }
+
+                Log.d("ClickAssistant", "播放正常結束")
+            } catch (e: CancellationException) {
+                Log.d("ClickAssistant", "播放已取消")
+                throw e
+            } catch (e: Exception) {
+                Log.e("ClickAssistant", "播放錯誤", e)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@ClickAccessibilityService,
+                        "播放錯誤：${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                isPlaying = false
+                withContext(Dispatchers.Main) {
+                    onFinished?.invoke()
+                }
+                Log.d("ClickAssistant", "播放結束，isPlaying=false")
+            }
+        }
+    }
+
+    fun pausePlayback() { isPaused = true }
+    fun resumePlayback() { isPaused = false }
+
+    fun stopPlayback() {
+        isPlaying = false
+        isPaused = false
+        playbackJob?.cancel()
+        playbackJob = null
+        onProgress?.invoke(0, 0, 0, 0)
+    }
+    @Volatile var lockedTargetPackageName: String = ""
+
+    /**
+     * 取得當前前台操作的 App 包名 (嚴格排除點擊助手自身與系統 UI)
+     */
+    fun getCurrentForegroundAppPackage(): String {
+        if (lastActiveAppPackageName.isNotBlank()) {
+            return lastActiveAppPackageName
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                // 優先尋找類型為 TYPE_APPLICATION 且包名非點擊助手與系統介面的視窗
+                val appWindows = windows?.filter { win ->
+                    val p = try { win.root?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                    p.isNotBlank() && p != packageName && p != "com.android.systemui" && p != "android"
+                }
+
+                val targetWin = appWindows?.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                    ?: appWindows?.firstOrNull()
+
+                val foundPkg = try { targetWin?.root?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                if (foundPkg.isNotBlank() && foundPkg != packageName) return foundPkg
+            }
+
+            val rootPkg = try { rootInActiveWindow?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+            if (rootPkg.isNotBlank() && rootPkg != packageName && rootPkg != "com.android.systemui" && rootPkg != "android") {
+                return rootPkg
+            }
+        } catch (_: Exception) {}
+
+        return ""
+    }
+
+    /**
+     * 擷取當前畫面的所有可見元素 (文字、Description、Resource ID、座標)
+     * 支援鎖定僅掃描指定的目標 App 包名 (filterPackage)
+     */
+    fun scanCurrentScreenElements(filterPackage: String? = null): List<com.clickassistant.model.ScannedElement> {
+        val resultList = mutableListOf<com.clickassistant.model.ScannedElement>()
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        val targetPkg = filterPackage ?: lockedTargetPackageName.ifBlank { null }
+
+        try {
+            rootInActiveWindow?.let { roots.add(it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                windows?.forEach { win ->
+                    win.root?.let { r ->
+                        if (!roots.contains(r)) roots.add(r)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 30) return
+
+            try {
+                val nodePkg = try { node.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+                val viewId = try { node.viewIdResourceName ?: "" } catch (_: Exception) { "" }
+
+                // 排除點擊助手自身的懸浮控制欄與 UI 節點
+                if (nodePkg == packageName || viewId.contains("com.clickassistant") || viewId.contains(packageName)) return
+
+                // 若指定了目標 App 包名，則嚴格只掃描該 App 的節點！
+                if (targetPkg != null && targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
+                    val count = try { node.childCount } catch (_: Exception) { 0 }
+                    for (i in 0 until count) {
+                        try { traverse(node.getChild(i), depth + 1) } catch (_: Exception) {}
+                    }
+                    return
+                }
+
+                val txt = try { node.text?.toString()?.trim() ?: "" } catch (_: Exception) { "" }
+                val desc = try { node.contentDescription?.toString()?.trim() ?: "" } catch (_: Exception) { "" }
+                val cls = try { node.className?.toString() ?: "" } catch (_: Exception) { "" }
+
+                if (txt.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
+                    val rect = Rect()
+                    try { node.getBoundsInScreen(rect) } catch (_: Exception) {}
+                    if (rect.width() > 0 && rect.height() > 0) {
+                        val elem = com.clickassistant.model.ScannedElement(
+                            text = txt,
+                            contentDesc = desc,
+                            viewId = viewId,
+                            className = cls,
+                            bounds = rect
+                        )
+                        if (!resultList.any { it.text == txt && it.contentDesc == desc && it.viewId == viewId && it.bounds == rect }) {
+                            resultList.add(elem)
+                        }
+                    }
+                }
+
+                val count = try { node.childCount } catch (_: Exception) { 0 }
+                for (i in 0 until count) {
+                    try { traverse(node.getChild(i), depth + 1) } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+        }
+
+        for (root in roots) {
+            traverse(root, 0)
+        }
+
+        return resultList
+    }
+
+    /**
+     * 搜尋當前畫面的 AccessibilityNodeInfo 節點，查找符合的目標文字/描述/ID
+     * 支援多視窗 (Dialog / Alert / Multi-window)、多欄位 (Text / Description / Hint / Tooltip) 與重試機制
+     */
+    private fun findTargetNodeOnScreen(target: String, mode: ConditionMatchMode): PointF? {
+        val cleanTarget = target.trim()
+        if (cleanTarget.isEmpty()) return null
+
+        // 重試最多 3 次（間隔 150ms），因應彈窗或新頁面繪製時間差
+        for (attempt in 0 until 3) {
+            val roots = mutableListOf<AccessibilityNodeInfo>()
+            try {
+                rootInActiveWindow?.let { roots.add(it) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    windows?.forEach { win ->
+                        win.root?.let { r ->
+                            if (!roots.contains(r)) roots.add(r)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            for (root in roots) {
+                val foundPt = searchInNodeTree(root, cleanTarget, mode)
+                if (foundPt != null) return foundPt
+            }
+
+            if (attempt < 2) {
+                try { Thread.sleep(150) } catch (_: Exception) {}
+            }
+        }
+        return null
+    }
+
+    private fun searchInNodeTree(node: AccessibilityNodeInfo?, target: String, mode: ConditionMatchMode): PointF? {
+        if (node == null) return null
+
+        val nodePkg = node.packageName?.toString() ?: ""
+        val viewId = node.viewIdResourceName ?: ""
+        // 排除點擊助手自身的懸浮控制欄與 UI 節點
+        if (nodePkg == packageName || viewId.contains("com.clickassistant") || viewId.contains(packageName)) return null
+
+        // 若設定了鎖定目標 App 包名，只搜尋該 App 內的節點
+        val targetPkg = lockedTargetPackageName
+        if (targetPkg.isNotBlank() && nodePkg.isNotBlank() && nodePkg != targetPkg) {
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                val res = searchInNodeTree(child, target, mode)
+                if (res != null) return res
+            }
+            return null
+        }
+
+        val isMatched = when (mode) {
+            ConditionMatchMode.TEXT_CONTAINS -> {
+                val textStr = node.text?.toString()?.trim() ?: ""
+                val descStr = node.contentDescription?.toString()?.trim() ?: ""
+                val hintStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim() ?: "" else ""
+                val tooltipStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.tooltipText?.toString()?.trim() ?: "" else ""
+
+                textStr.contains(target, ignoreCase = true) ||
+                descStr.contains(target, ignoreCase = true) ||
+                hintStr.contains(target, ignoreCase = true) ||
+                tooltipStr.contains(target, ignoreCase = true)
+            }
+            ConditionMatchMode.VIEW_ID_MATCH -> {
+                val idStr = node.viewIdResourceName ?: ""
+                idStr.contains(target, ignoreCase = true)
+            }
+        }
+
+        if (isMatched) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (rect.width() > 0 && rect.height() > 0) {
+                return PointF(rect.centerX().toFloat(), rect.centerY().toFloat())
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val res = searchInNodeTree(child, target, mode)
+            if (res != null) return res
+        }
+
+        return null
+    }
+
+    private fun executeAction(action: ScriptAction, offset: Int, currentRun: Int) {
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+
+        val calcX1 = action.getCalculatedX1(currentRun, screenW, screenH) + offset
+        val calcY1 = action.getCalculatedY1(currentRun, screenW, screenH) + offset
+        val calcX2 = action.getCalculatedX2(currentRun, screenW, screenH) + offset
+        val calcY2 = action.getCalculatedY2(currentRun, screenW, screenH) + offset
+
+        when (action.type) {
+            ScriptAction.ActionType.CLICK -> {
+                Log.d("ClickAssistant", "執行點擊 (輪次 $currentRun) 座標: ($calcX1, $calcY1) [運算式: ${action.x1Expr}, ${action.y1Expr}]")
+                performClickGesture(calcX1, calcY1)
+            }
+            ScriptAction.ActionType.SWIPE -> {
+                Log.d("ClickAssistant", "執行滑動 (輪次 $currentRun) 起點: ($calcX1, $calcY1) ➔ 終點: ($calcX2, $calcY2)")
+                performSwipeGesture(calcX1, calcY1, calcX2, calcY2, max(action.duration, 100L))
+            }
+            ScriptAction.ActionType.WAIT -> { /* handled by caller */ }
+            ScriptAction.ActionType.CONDITION -> { /* handled by caller */ }
+        }
+    }
+
+    fun performClickGesturePublic(x: Float, y: Float) {
+        performClickGesture(x, y)
+    }
+
+    fun performSwipeGesturePublic(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+        performSwipeGesture(x1, y1, x2, y2, duration)
+    }
+
+    /**
+     * 點擊手勢 — 使用完整路徑確保有效
+     */
+    private fun performClickGesture(x: Float, y: Float) {
+        try {
+            val path = Path().apply {
+                moveTo(x, y)
+                lineTo(x + 1f, y + 1f)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0, 100L)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+
+            Log.d("ClickAssistant", "dispatchGesture click ($x, $y)")
+            val result = dispatchGesture(gesture, null, mainHandler)
+            Log.d("ClickAssistant", "dispatchGesture result: $result")
+            if (!result) {
+                Log.w("ClickAssistant", "dispatchGesture 回傳 false")
+                showToast("手勢失敗 ($x, $y)")
+            }
+        } catch (e: Exception) {
+            Log.e("ClickAssistant", "performClickGesture 錯誤", e)
+        }
+    }
+
+    /**
+     * 滑動手勢
+     */
+    private fun performSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+        try {
+            val path = Path().apply {
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0, duration)
+            val gesture = GestureDescription.Builder()
+                .addStroke(stroke)
+                .build()
+
+            Log.d("ClickAssistant", "dispatchGesture swipe ($x1,$y1)->($x2,$y2)")
+            val result = dispatchGesture(gesture, null, mainHandler)
+            if (!result) {
+                Log.w("ClickAssistant", "dispatchGesture swipe 回傳 false")
+            }
+        } catch (e: Exception) {
+            Log.e("ClickAssistant", "performSwipeGesture 錯誤", e)
+        }
+    }
+
+    private fun showToast(text: String) {
+        uiHandler?.post {
+            try {
+                Toast.makeText(this@ClickAccessibilityService, text, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Log.e("ClickAssistant", "Toast 失敗", e)
+            }
+        }
+    }
+}
