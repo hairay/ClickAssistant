@@ -112,6 +112,7 @@ class FloatingControlService : Service() {
         rootView = v
         bindButtons(v)
         setupListeners()
+        updatePanelAppearance()
         v.setOnTouchListener { _, e -> handleDrag(e); false }
         windowManager!!.addView(v, floatingParams!!)
         isShowing = true
@@ -296,17 +297,60 @@ class FloatingControlService : Service() {
             vibrator?.vibrate(android.os.VibrationEffect.createOneShot(duration, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
         } catch (_: Exception) {}
     }
+
     private fun updatePanelAppearance() {
-        rootView?.background = if (isRecording) {
-            GradientDrawable().apply {
-                setColor(Color.argb(200, 180, 40, 40))
-                setStroke(2, Color.argb(180, 255, 200, 100))
-                cornerRadius = 16f
+        val isPlaying = getClickService()?.isPlaying == true
+
+        when {
+            isRecording -> {
+                rootView?.background = GradientDrawable().apply {
+                    setColor(Color.argb(200, 180, 40, 40))
+                    setStroke(2, Color.argb(180, 255, 200, 100))
+                    cornerRadius = 16f
+                }
+                btnRecord.visibility = View.VISIBLE
+                btnRecord.setImageResource(android.R.drawable.ic_media_pause)
+
+                btnPlay.visibility = View.GONE
+                btnStop.visibility = View.GONE
+                btnAdd.visibility = View.GONE
+                btnClear.visibility = View.GONE
+                btnInspect.visibility = View.GONE
+                btnReturnApp.visibility = View.GONE
+                btnClose.visibility = View.GONE
             }
-        } else {
-            GradientDrawable().apply {
-                setColor(Color.argb(200, 51, 51, 51))
-                cornerRadius = 16f
+            isPlaying -> {
+                rootView?.background = GradientDrawable().apply {
+                    setColor(Color.argb(200, 40, 140, 40))
+                    setStroke(2, Color.argb(180, 100, 255, 100))
+                    cornerRadius = 16f
+                }
+                btnStop.visibility = View.VISIBLE
+
+                btnPlay.visibility = View.GONE
+                btnRecord.visibility = View.GONE
+                btnRecord.setImageResource(android.R.drawable.ic_menu_camera)
+                btnAdd.visibility = View.GONE
+                btnClear.visibility = View.GONE
+                btnInspect.visibility = View.GONE
+                btnReturnApp.visibility = View.GONE
+                btnClose.visibility = View.GONE
+            }
+            else -> {
+                rootView?.background = GradientDrawable().apply {
+                    setColor(Color.argb(200, 51, 51, 51))
+                    cornerRadius = 16f
+                }
+                btnPlay.visibility = View.VISIBLE
+                btnRecord.visibility = View.VISIBLE
+                btnRecord.setImageResource(android.R.drawable.ic_menu_camera)
+                btnAdd.visibility = View.VISIBLE
+                btnClear.visibility = View.VISIBLE
+                btnInspect.visibility = View.VISIBLE
+                btnReturnApp.visibility = View.VISIBLE
+                btnClose.visibility = View.VISIBLE
+
+                btnStop.visibility = View.GONE
             }
         }
     }
@@ -733,11 +777,15 @@ class FloatingControlService : Service() {
             tvCount.text = "$step/$steps · L$loop/$loopStr"
         }
         service.onFinished = {
-            tvCount.text = total.toString()
-            service.onProgress = null
-            service.onFinished = null
+            mainHandler.post {
+                tvCount.text = total.toString()
+                service.onProgress = null
+                service.onFinished = null
+                updatePanelAppearance()
+            }
         }
         service.playActions(currentActions.toList(), intervalMs, loopCount, loopIntervalMs, randomOffset, antiDetection)
+        updatePanelAppearance()
     }
 
     private fun stopExecution() {
@@ -747,6 +795,7 @@ class FloatingControlService : Service() {
             it.onFinished = null
         }
         updateCountDisplay()
+        updatePanelAppearance()
     }
 
     private fun clearActions() {
