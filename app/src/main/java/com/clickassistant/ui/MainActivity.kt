@@ -615,6 +615,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // 將 App 主介面推至背景，讓使用者直接看到下方的遊戲/目標畫面
+        moveTaskToBack(true)
+
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val pickView = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(80, 0, 0, 0)) // 30% opacity dim screen
@@ -649,7 +652,7 @@ class MainActivity : AppCompatActivity() {
             PixelFormat.TRANSLUCENT
         )
 
-        pickView.setOnTouchListener { v, event ->
+        pickView.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {
                 val x = event.rawX
                 val y = event.rawY
@@ -657,6 +660,13 @@ class MainActivity : AppCompatActivity() {
                 try {
                     wm.removeView(pickView)
                 } catch (_: Exception) {}
+
+                // 點選完成後，將 App 主介面重新喚回前台
+                val bringFrontIntent = Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                startActivity(bringFrontIntent)
+
                 onPicked(x, y)
             }
             true
@@ -666,6 +676,10 @@ class MainActivity : AppCompatActivity() {
             wm.addView(pickView, params)
         } catch (e: Exception) {
             Toast.makeText(this, "無法顯示選取層: ${e.message}", Toast.LENGTH_SHORT).show()
+            val bringFrontIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            startActivity(bringFrontIntent)
         }
     }
 
