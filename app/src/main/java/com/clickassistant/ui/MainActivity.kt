@@ -66,9 +66,23 @@ class MainActivity : AppCompatActivity() {
         @Volatile var instance: MainActivity? = null
     }
 
+    private var pendingExportJson: String? = null
+
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { updateOverlayStatus() }
+
+    private val exportJsonLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        uri?.let { saveJsonToUri(it) }
+    }
+
+    private val importJsonLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let { loadJsonFromUri(it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO)
@@ -503,37 +517,87 @@ class MainActivity : AppCompatActivity() {
 
         try {
             val jsonStr = config.toJson().toString(2)
-            
-            // Copy to clipboard
-            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
-            clipboard.setPrimaryClip(clip)
-            
-            // Show custom dialog displaying the JSON content
-            val textView = TextView(this).apply {
-                text = jsonStr
-                setTextIsSelectable(true)
-                setPadding(32, 16, 32, 16)
-                textSize = 13f
-                typeface = android.graphics.Typeface.MONOSPACE
-                setTextColor(getColor(R.color.black))
-            }
-            val scrollView = ScrollView(this).apply {
-                addView(textView)
-            }
-            
+            pendingExportJson = jsonStr
+
+            val options = arrayOf("💾 儲存為 .json 檔案 (儲存至手機資料夾)", "📋 複製 JSON 內容至剪貼簿")
+
             AlertDialog.Builder(this)
                 .setTitle("📤 匯出腳本「$name」")
-                .setMessage("腳本 JSON 內容已自動複製到您的剪貼簿！\n您可以直接貼上分享給好友或備份。")
-                .setView(scrollView)
-                .setPositiveButton("確定", null)
+                .setItems(options) { _, which ->
+                    when (which) {
+                        0 -> {
+                            // 檔案匯出 (SAF)
+                            val defaultFileName = if (name.endsWith(".json")) name else "$name.json"
+                            exportJsonLauncher.launch(defaultFileName)
+                        }
+                        1 -> {
+                            // 複製至剪貼簿
+                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
+                            clipboard.setPrimaryClip(clip)
+
+                            val textView = TextView(this).apply {
+                                text = jsonStr
+                                setTextIsSelectable(true)
+                                setPadding(32, 16, 32, 16)
+                                textSize = 13f
+                                typeface = android.graphics.Typeface.MONOSPACE
+                                setTextColor(getColor(R.color.black))
+                            }
+                            val scrollView = ScrollView(this).apply {
+                                addView(textView)
+                            }
+
+                            AlertDialog.Builder(this)
+                                .setTitle("📋 腳本 JSON 預覽")
+                                .setMessage("內容已成功複製到剪貼簿！")
+                                .setView(scrollView)
+                                .setPositiveButton("確定", null)
+                                .show()
+                        }
+                    }
+                }
+                .setNegativeButton("取消", null)
                 .show()
         } catch (e: Exception) {
             Toast.makeText(this, "❌ 匯出失敗: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
+    private fun saveJsonToUri(uri: Uri) {
+        val jsonStr = pendingExportJson ?: return
+        try {
+            contentResolver.openOutputStream(uri)?.use { os ->
+                os.write(jsonStr.toByteArray(Charsets.UTF_8))
+            }
+            Toast.makeText(this, "✅ 腳本已成功匯出儲存為 .json 檔案！", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "❌ 儲存檔案失敗: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showImportScriptDialog() {
+        val options = arrayOf("📂 選擇 .json 檔案匯入", "✏️ 貼上 JSON 文字匯入")
+
+        AlertDialog.Builder(this)
+            .setTitle("📥 匯入腳本")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        // 從檔案系統選取 .json 匯入
+                        importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }
+                    1 -> {
+                        // 貼上 JSON 文字匯入
+                        showPasteJsonImportDialog()
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showPasteJsonImportDialog() {
         val editText = EditText(this).apply {
             hint = "請在此處貼上導出的腳本 JSON 內容"
             setPadding(32, 32, 32, 32)
@@ -550,7 +614,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         AlertDialog.Builder(this)
-            .setTitle("📥 匯入腳本")
+            .setTitle("✏️ 貼上 JSON 文字匯入")
             .setView(container)
             .setPositiveButton("匯入") { dialog, _ ->
                 val inputJson = editText.text.toString().trim()
@@ -558,44 +622,71 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "⚠️ 輸入內容不能為空", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                try {
-                    val jsonObject = org.json.JSONObject(inputJson)
-                    val config = ScriptConfig.fromJson(jsonObject)
-                    
-                    // Import into App settings & actions
-                    etScriptName.setText(config.name)
-                    etInterval.setText(config.intervalMs.toString())
-                    etLoopCount.setText(config.loopCount.toString())
-                    etLoopInterval.setText(config.loopIntervalMs.toString())
-                    etRandomOffset.setText(config.randomOffset.toString())
-                    switchAntiDetection.isChecked = config.antiDetection
-                    
-                    FloatingControlService.currentActions.clear()
-                    FloatingControlService.currentActions.addAll(config.actions)
-                    FloatingControlService.configIntervalMs = config.intervalMs
-                    FloatingControlService.configLoopCount = config.loopCount
-                    FloatingControlService.configLoopIntervalMs = config.loopIntervalMs
-                    FloatingControlService.configRandomOffset = config.randomOffset
-                    FloatingControlService.configAntiDetection = config.antiDetection
-
-                    updateActionCountFromService()
-                    FloatingControlService.instance?.refreshUI()
-                    
-                    // Auto-save to repository so it appears in load list
-                    repository.save(config)
-                    
-                    Toast.makeText(this, "✅ 成功匯入並儲存腳本「${config.name}」", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                } catch (e: Exception) {
-                    AlertDialog.Builder(this)
-                        .setTitle("❌ 匯入失敗")
-                        .setMessage("解析腳本格式錯誤，請確保貼上的是完整的 JSON 字串。\n錯誤原因: ${e.message}")
-                        .setPositiveButton("確定", null)
-                        .show()
-                }
+                applyImportedJson(inputJson)
+                dialog.dismiss()
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun loadJsonFromUri(uri: Uri) {
+        try {
+            val jsonStr = contentResolver.openInputStream(uri)?.use { isStream ->
+                isStream.bufferedReader(Charsets.UTF_8).readText()
+            } ?: ""
+
+            if (jsonStr.isBlank()) {
+                Toast.makeText(this, "⚠️ 讀取的檔案內容為空", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            applyImportedJson(jsonStr)
+        } catch (e: Exception) {
+            Toast.makeText(this, "❌ 讀取腳本檔案失敗: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun applyImportedJson(inputJson: String) {
+        try {
+            val jsonObject = org.json.JSONObject(inputJson)
+            val config = ScriptConfig.fromJson(jsonObject)
+
+            // Import into App settings & actions
+            etScriptName.setText(config.name)
+            etInterval.setText(config.intervalMs.toString())
+            etLoopCount.setText(config.loopCount.toString())
+            etLoopInterval.setText(config.loopIntervalMs.toString())
+            etRandomOffset.setText(config.randomOffset.toString())
+            switchAntiDetection.isChecked = config.antiDetection
+
+            val desc = config.description.ifBlank {
+                "錄製螢幕解析度: ${config.screenWidth}x${config.screenHeight}"
+            }
+            FloatingControlService.recordedScreenInfo = desc
+            tvScriptDescription.text = "📐 $desc"
+
+            FloatingControlService.currentActions.clear()
+            FloatingControlService.currentActions.addAll(config.actions)
+            FloatingControlService.configIntervalMs = config.intervalMs
+            FloatingControlService.configLoopCount = config.loopCount
+            FloatingControlService.configLoopIntervalMs = config.loopIntervalMs
+            FloatingControlService.configRandomOffset = config.randomOffset
+            FloatingControlService.configAntiDetection = config.antiDetection
+
+            updateActionCountFromService()
+            FloatingControlService.instance?.refreshUI()
+
+            // 存入腳本庫中，方便下次從載入清單選取
+            repository.save(config)
+
+            Toast.makeText(this, "✅ 成功匯入並儲存腳本「${config.name}」（${config.actions.size} 個動作）", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("❌ 匯入失敗")
+                .setMessage("解析腳本格式錯誤，請確保選擇的是完整的 .json 腳本檔案。\n錯誤原因: ${e.message}")
+                .setPositiveButton("確定", null)
+                .show()
+        }
     }
 
     private fun vibrate(ms: Long) {
