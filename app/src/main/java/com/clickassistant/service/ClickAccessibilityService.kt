@@ -53,8 +53,14 @@ class ClickAccessibilityService : AccessibilityService() {
         }
     }
 
+    companion object {
+        const val ACTION_ACCESSIBILITY_STATE_CHANGED = "com.clickassistant.ACTION_ACCESSIBILITY_STATE_CHANGED"
+        const val EXTRA_IS_CONNECTED = "is_connected"
+    }
+
     override fun onInterrupt() {
         stopPlayback()
+        sendStateBroadcast(false)
     }
 
     override fun onServiceConnected() {
@@ -62,6 +68,7 @@ class ClickAccessibilityService : AccessibilityService() {
         ClickAccessibilityServiceManager.instance = this
         uiHandler = Handler(Looper.getMainLooper())
         Log.d("ClickAssistant", "=== 無障礙服務已連線 ===")
+        sendStateBroadcast(true)
         MainActivity.instance?.runOnUiThread {
             MainActivity.instance?.updateServiceStatusPublic()
         }
@@ -71,10 +78,21 @@ class ClickAccessibilityService : AccessibilityService() {
         stopPlayback()
         scope.cancel()
         ClickAccessibilityServiceManager.instance = null
+        sendStateBroadcast(false)
         MainActivity.instance?.runOnUiThread {
             MainActivity.instance?.updateServiceStatusPublic()
         }
         super.onDestroy()
+    }
+
+    private fun sendStateBroadcast(isConnected: Boolean) {
+        try {
+            val intent = Intent(ACTION_ACCESSIBILITY_STATE_CHANGED).apply {
+                putExtra(EXTRA_IS_CONNECTED, isConnected)
+                setPackage(packageName)
+            }
+            sendBroadcast(intent)
+        } catch (_: Exception) {}
     }
 
     fun getScreenSize(): PointF {

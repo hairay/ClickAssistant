@@ -39,6 +39,7 @@ import androidx.recyclerview.widget.RecyclerView
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvServiceStatus: TextView
+    private lateinit var btnFixService: Button
     private lateinit var tvOverlayStatus: TextView
     private lateinit var btnRequestOverlay: Button
     private lateinit var btnToggleFloating: Button
@@ -112,6 +113,7 @@ class MainActivity : AppCompatActivity() {
 
     fun refreshActionList() {
         runOnUiThread {
+            actionAdapter.updateActions(FloatingControlService.currentActions.toList())
             updateActionCountFromService()
         }
     }
@@ -126,6 +128,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun initViews() {
         tvServiceStatus = findViewById(R.id.tvServiceStatus)
+        btnFixService = findViewById(R.id.btnFixService)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
         btnRequestOverlay = findViewById(R.id.btnRequestOverlay)
         btnToggleFloating = findViewById(R.id.btnToggleFloating)
@@ -156,6 +159,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        btnFixService.setOnClickListener { fixServiceConnection() }
         btnRequestOverlay.setOnClickListener { requestOverlayPermission() }
         btnToggleFloating.setOnClickListener { toggleFloatingControl() }
         btnSaveScript.setOnClickListener { saveScript() }
@@ -165,6 +169,25 @@ class MainActivity : AppCompatActivity() {
         btnImportScript.setOnClickListener { showImportScriptDialog() }
         btnAddAction.setOnClickListener { addNewAction() }
         btnInspectScreen.setOnClickListener { showScreenInspectorDialog() }
+    }
+
+    private fun fixServiceConnection() {
+        if (ClickAccessibilityServiceManager.instance != null) {
+            Toast.makeText(this, "✅ 無障礙服務已正常連線中！", Toast.LENGTH_SHORT).show()
+            updateServiceStatus()
+            return
+        }
+
+        if (isAccessibilityServiceEnabled()) {
+            Toast.makeText(this, "⏳ 服務已授權，正在開啟設定重新觸發連線...", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "請在無障礙設定中找到「點擊助手」並開啟權限", Toast.LENGTH_LONG).show()
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) {
+            Toast.makeText(this, "無法開啟無障礙設定: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showScreenInspectorDialog() {

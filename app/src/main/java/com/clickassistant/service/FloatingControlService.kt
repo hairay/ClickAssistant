@@ -869,7 +869,7 @@ class FloatingControlService : Service() {
             flashPanel(android.graphics.Color.argb(200, 255, 152, 0))
             return
         }
-        val service = getClickService()
+        val service = checkOrReconnectAccessibilityService()
         if (service == null) {
             flashPanel(android.graphics.Color.argb(200, 200, 0, 0))
             return
@@ -890,6 +890,41 @@ class FloatingControlService : Service() {
         }
         service.playActions(currentActions.toList(), intervalMs, loopCount, loopIntervalMs, randomOffset, antiDetection)
         updatePanelAppearance()
+    }
+
+    private fun isAccessibilityPermissionEnabled(): Boolean {
+        val enabledServices = android.provider.Settings.Secure.getString(
+            contentResolver,
+            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: ""
+        return enabledServices.contains(packageName)
+    }
+
+    private fun checkOrReconnectAccessibilityService(): ClickAccessibilityService? {
+        val service = ClickAccessibilityServiceManager.instance
+        if (service != null) return service
+
+        // 🌟 無障礙服務斷線自動檢測與引導修復
+        if (isAccessibilityPermissionEnabled()) {
+            android.widget.Toast.makeText(
+                this,
+                "⏳ 正在嘗試連結無障礙服務，請稍候...",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            MainActivity.instance?.updateServiceStatusPublic()
+        } else {
+            android.widget.Toast.makeText(
+                this,
+                "❌ 無障礙服務已被系統關閉！請開啟權限",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+
+            val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            try { startActivity(intent) } catch (_: Exception) {}
+        }
+        return null
     }
 
     private fun stopExecution() {
