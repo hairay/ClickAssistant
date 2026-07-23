@@ -179,15 +179,41 @@ class ClickAccessibilityService : AccessibilityService() {
                             if (action.type == ScriptAction.ActionType.WAIT) {
                                 if (action.duration > 0) delay(action.duration)
                             } else if (action.type == ScriptAction.ActionType.CONDITION) {
-                                val targetPt = withContext(Dispatchers.Main) {
-                                    findTargetNodeOnScreen(action.targetText, action.conditionMode)
+                                val isMatched: Boolean
+                                val targetPt: PointF?
+
+                                if (action.conditionMode == com.clickassistant.model.ConditionMatchMode.COLOR_MATCH ||
+                                    action.conditionMode == com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH
+                                ) {
+                                    val screenSize = getScreenSize()
+                                    val curW = screenSize.x.toInt()
+                                    val curH = screenSize.y.toInt()
+                                    val recW = if (action.screenWidth > 0) action.screenWidth else curW
+                                    val recH = if (action.screenHeight > 0) action.screenHeight else curH
+
+                                    val scaleX = if (recW > 0 && recW != curW) curW.toFloat() / recW.toFloat() else 1.0f
+                                    val scaleY = if (recH > 0 && recH != curH) curH.toFloat() / recH.toFloat() else 1.0f
+
+                                    val targetX = action.getCalculatedX1(loop + 1, recW, recH) * scaleX
+                                    val targetY = action.getCalculatedY1(loop + 1, recW, recH) * scaleY
+
+                                    val colorMatched = checkPixelColorMatchOnScreen(targetX, targetY, action.targetColor, action.colorTolerance)
+                                    isMatched = if (action.conditionMode == com.clickassistant.model.ConditionMatchMode.COLOR_MATCH) colorMatched else !colorMatched
+                                    targetPt = PointF(targetX, targetY)
+                                } else {
+                                    targetPt = withContext(Dispatchers.Main) {
+                                        findTargetNodeOnScreen(action.targetText, action.conditionMode)
+                                    }
+                                    isMatched = (targetPt != null)
                                 }
-                                if (targetPt != null) {
-                                    Log.d("ClickAssistant", "條件 [${action.targetText}] 匹配成功 於 (${targetPt.x}, ${targetPt.y})")
+
+                                if (isMatched) {
+                                    Log.d("ClickAssistant", "條件匹配成功！模式: ${action.conditionMode}")
                                     when (action.onMatchAction) {
                                         MatchResultAction.CLICK_MATCHED_TARGET -> {
+                                            val clickPt = targetPt ?: PointF(action.getCalculatedX1(), action.getCalculatedY1())
                                             withContext(Dispatchers.Main) {
-                                                performClickGesture(targetPt.x, targetPt.y)
+                                                performClickGesture(clickPt.x, clickPt.y, antiDetection)
                                             }
                                         }
                                         MatchResultAction.GOTO_STEP -> {
@@ -199,7 +225,7 @@ class ClickAccessibilityService : AccessibilityService() {
                                         MatchResultAction.CONTINUE -> {}
                                     }
                                 } else {
-                                    Log.d("ClickAssistant", "條件 [${action.targetText}] 未找到 (未命中)")
+                                    Log.d("ClickAssistant", "條件未命中")
                                     when (action.onMissAction) {
                                         MatchResultAction.GOTO_STEP -> {
                                             jumpTarget = (action.onMissGotoStep - 1).coerceIn(0, actions.size - 1)
@@ -606,6 +632,75 @@ class ClickAccessibilityService : AccessibilityService() {
             } catch (e: Exception) {
                 Log.e("ClickAssistant", "Toast 失敗", e)
             }
+        }
+    }
+
+    private suspend fun checkPixelColorMatchOnScreen(
+        x: Float,
+        y: Float,
+        targetColorHex: String,
+        tolerance: Int
+    ): Boolean = withContext(Dispatchers.Main) {
+        try {
+            val targetColorInt = try {
+                android.graphics.Color.parseColor(targetColorHex.ifBlank { "#FF0000" })
+            } catch (_: Exception) {
+                android.graphics.Color.RED
+            }
+
+            val targetR = android.graphics.Color.red(targetColorInt)
+            val targetG = android.graphics.Color.green(targetColorInt)
+            val targetB = android.graphics.Color.blue(targetColorInt)
+
+            val bitmap = captureScreenBitmapSync() ?: return@withContext false
+
+            val pxX = x.toInt().coerceIn(0, bitmap.width - 1)
+            val pxY = y.toInt().coerceIn(0, bitmap.height - 1)
+
+            val pxColor = bitmap.getPixel(pxX, pxY)
+            val r = android.graphics.Color.red(pxColor)
+            val g = android.graphics.Color.green(pxColor)
+            val b = android.graphics.Color.blue(pxColor)
+
+            val diffR = kotlin.math.abs(r - targetR)
+            val diffG = kotlin.math.abs(g - targetG)
+            val diffB = kotlin.math.abs(b - targetB)
+
+            val isMatch = diffR <= tolerance && diffG <= tolerance && diffB <= tolerance
+            Log.d("ClickAssistant", "像素色彩比對於 ($pxX, $pxY): 實際 RGB($r, $g, $b) vs 目標 RGB($targetR, $targetG, $targetB) -> 差異 R:$diffR, G:$diffG, B:$diffB (容差: $tolerance) -> 匹配: $isMatch")
+            isMatch
+        } catch (e: Exception) {
+            Log.e("ClickAssistant", "checkPixelColorMatchOnScreen 錯誤", e)
+            false
+        }
+    }
+
+    private suspend fun captureScreenBitmapSync(): android.graphics.Bitmap? = kotlin.coroutines.suspendCoroutine { continuation ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val buffer = screenshot.hardwareBuffer
+                            val colorSpace = screenshot.colorSpace
+                            val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(buffer, colorSpace)?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            buffer.close()
+                            continuation.resume(bitmap)
+                        } catch (e: Exception) {
+                            continuation.resume(null)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.w("ClickAssistant", "takeScreenshot 失敗 errorCode=$errorCode")
+                        continuation.resume(null)
+                    }
+                })
+            } catch (e: Exception) {
+                continuation.resume(null)
+            }
+        } else {
+            continuation.resume(FloatingControlService.instance?.captureScreenBitmap())
         }
     }
 }

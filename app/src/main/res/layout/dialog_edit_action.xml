@@ -72,21 +72,132 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="搜尋目標文字或描述"
+                android:text="條件比對模式："
                 android:textSize="12sp"
                 android:textColor="@color/gray"/>
 
-            <EditText
-                android:id="@+id/etTargetText"
+            <RadioGroup
+                android:id="@+id/rgConditionMode"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:inputType="text"
-                android:hint="例如：確定、領取、重試"
-                android:textColor="@color/black"
-                android:background="@drawable/edit_text_bg"
-                android:paddingHorizontal="8dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
                 android:layout_marginTop="4dp"
-                android:layout_marginBottom="12dp"/>
+                android:layout_marginBottom="8dp">
+
+                <RadioButton
+                    android:id="@+id/rbModeText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:checked="true"
+                    android:text="🔤 文字/描述比對 (一般 App 適用)"/>
+
+                <RadioButton
+                    android:id="@+id/rbModeColorMatch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="🎨 螢幕像素顏色匹配 (遊戲特別推薦)"/>
+
+                <RadioButton
+                    android:id="@+id/rbModeColorNotMatch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="🎨 螢幕像素顏色不匹配 (遊戲特別推薦)"/>
+            </RadioGroup>
+
+            <!-- 一般 App 文字比對輸入框 -->
+            <LinearLayout
+                android:id="@+id/layoutTextConditionSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="搜尋目標文字或描述"
+                    android:textSize="12sp"
+                    android:textColor="@color/gray"/>
+
+                <EditText
+                    android:id="@+id/etTargetText"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:inputType="text"
+                    android:hint="例如：確定、領取、重試"
+                    android:textColor="@color/black"
+                    android:background="@drawable/edit_text_bg"
+                    android:paddingHorizontal="8dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="12dp"/>
+            </LinearLayout>
+
+            <!-- 遊戲專用 像素顏色比對輸入區域 -->
+            <LinearLayout
+                android:id="@+id/layoutColorSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_marginBottom="12dp">
+
+                <Button
+                    android:id="@+id/btnPickColor"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:text="🎨 點選螢幕選取目標顏色與座標"
+                    android:textSize="13sp"
+                    android:backgroundTint="@color/purple_500"
+                    android:textColor="@color/white"
+                    android:layout_marginBottom="8dp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="目標顏色 (Hex): "
+                        android:textColor="@color/black"
+                        android:textSize="13sp"/>
+
+                    <EditText
+                        android:id="@+id/etTargetColor"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:inputType="text"
+                        android:text="#FF0000"
+                        android:textColor="@color/black"
+                        android:background="@drawable/edit_text_bg"
+                        android:paddingHorizontal="8dp"/>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text=" 容差: "
+                        android:textColor="@color/black"
+                        android:textSize="13sp"/>
+
+                    <EditText
+                        android:id="@+id/etColorTolerance"
+                        android:layout_width="50dp"
+                        android:layout_height="40dp"
+                        android:inputType="number"
+                        android:text="20"
+                        android:textColor="@color/black"
+                        android:background="@drawable/edit_text_bg"
+                        android:gravity="center"/>
+                </LinearLayout>
+            </LinearLayout>
 
             <TextView
                 android:layout_width="wrap_content"

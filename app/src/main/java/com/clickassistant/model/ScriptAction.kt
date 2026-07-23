@@ -16,8 +16,10 @@ enum class RunCondition {
  * 條件比對模式
  */
 enum class ConditionMatchMode {
-    TEXT_CONTAINS,    // 螢幕包含文字或圖片描述
-    VIEW_ID_MATCH     // 元件 ID 匹配
+    TEXT_CONTAINS,    // 螢幕包含文字或圖片描述 (一般 App)
+    VIEW_ID_MATCH,    // 元件 ID 匹配 (一般 App)
+    COLOR_MATCH,      // 🎯 螢幕像素顏色匹配 (遊戲適用)
+    COLOR_NOT_MATCH   // 🎯 螢幕像素顏色不匹配 (遊戲適用)
 }
 
 /**
@@ -54,6 +56,8 @@ data class ScriptAction(
     // 條件判斷專用欄位
     val conditionMode: ConditionMatchMode = ConditionMatchMode.TEXT_CONTAINS,
     val targetText: String = "",            // 比對目標文字或描述 (如 "確定", "領取")
+    val targetColor: String = "#FF0000",    // 🎯 顏色比對目標色 (Hex RGB, 如 #FF5722)
+    val colorTolerance: Int = 20,           // 🎯 顏色比對容差值 (0~100, 預設 20)
     val onMatchAction: MatchResultAction = MatchResultAction.CLICK_MATCHED_TARGET, // 匹配成功時動作
     val onMatchGotoStep: Int = 1,           // 匹配成功跳轉至第 N 步 (1-based)
     val onMissAction: MatchResultAction = MatchResultAction.CONTINUE,              // 匹配失敗時動作
@@ -97,6 +101,8 @@ data class ScriptAction(
         put("repeatCount", repeatCount)
         put("conditionMode", conditionMode.name)
         put("targetText", targetText)
+        put("targetColor", targetColor)
+        put("colorTolerance", colorTolerance)
         put("onMatchAction", onMatchAction.name)
         put("onMatchGotoStep", onMatchGotoStep)
         put("onMissAction", onMissAction.name)
@@ -157,6 +163,8 @@ data class ScriptAction(
                 repeatCount = repCount,
                 conditionMode = condMode,
                 targetText = json.optString("targetText", ""),
+                targetColor = json.optString("targetColor", "#FF0000"),
+                colorTolerance = json.optInt("colorTolerance", 20),
                 onMatchAction = matchAct,
                 onMatchGotoStep = json.optInt("onMatchGotoStep", 1),
                 onMissAction = missAct,

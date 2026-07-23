@@ -953,6 +953,8 @@ class FloatingControlService : Service() {
 
     private fun getClickService() = ClickAccessibilityServiceManager.instance
 
+    fun captureScreenBitmap(): android.graphics.Bitmap? = null
+
     // ================================================================
     //  生命週期
     // ================================================================

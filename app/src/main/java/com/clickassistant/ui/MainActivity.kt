@@ -843,6 +843,17 @@ class MainActivity : AppCompatActivity() {
         val rbCondition = dialogView.findViewById<RadioButton>(R.id.rbCondition)
         val layoutConditionSettings = dialogView.findViewById<View>(R.id.layoutConditionSettings)
         val etTargetText = dialogView.findViewById<EditText>(R.id.etTargetText)
+        val rgConditionMode = dialogView.findViewById<RadioGroup>(R.id.rgConditionMode)
+        val rbModeText = dialogView.findViewById<RadioButton>(R.id.rbModeText)
+        val rbModeColorMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorMatch)
+        val rbModeColorNotMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorNotMatch)
+
+        val layoutTextConditionSettings = dialogView.findViewById<View>(R.id.layoutTextConditionSettings)
+        val layoutColorSettings = dialogView.findViewById<View>(R.id.layoutColorSettings)
+        val btnPickColor = dialogView.findViewById<Button>(R.id.btnPickColor)
+        val etTargetColor = dialogView.findViewById<EditText>(R.id.etTargetColor)
+        val etColorTolerance = dialogView.findViewById<EditText>(R.id.etColorTolerance)
+
         val rgOnMatchAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMatchAction)
         val rbMatchClick = dialogView.findViewById<RadioButton>(R.id.rbMatchClick)
         val rbMatchGoto = dialogView.findViewById<RadioButton>(R.id.rbMatchGoto)
@@ -868,8 +879,39 @@ class MainActivity : AppCompatActivity() {
         etRemark.setText(action.remark)
         etRepeatCount.setText(action.repeatCount.toString())
         etTargetText.setText(action.targetText)
+        etTargetColor.setText(action.targetColor)
+        etColorTolerance.setText(action.colorTolerance.toString())
         etMatchGotoStep.setText(action.onMatchGotoStep.toString())
         etMissGotoStep.setText(action.onMissGotoStep.toString())
+
+        when (action.conditionMode) {
+            com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS, com.clickassistant.model.ConditionMatchMode.VIEW_ID_MATCH -> {
+                rbModeText.isChecked = true
+                layoutTextConditionSettings.visibility = View.VISIBLE
+                layoutColorSettings.visibility = View.GONE
+            }
+            com.clickassistant.model.ConditionMatchMode.COLOR_MATCH -> {
+                rbModeColorMatch.isChecked = true
+                layoutTextConditionSettings.visibility = View.GONE
+                layoutColorSettings.visibility = View.VISIBLE
+            }
+            com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH -> {
+                rbModeColorNotMatch.isChecked = true
+                layoutTextConditionSettings.visibility = View.GONE
+                layoutColorSettings.visibility = View.VISIBLE
+            }
+        }
+
+        rgConditionMode.setOnCheckedChangeListener { _, checkedId ->
+            if (checkedId == R.id.rbModeColorMatch || checkedId == R.id.rbModeColorNotMatch) {
+                layoutTextConditionSettings.visibility = View.GONE
+                layoutColorSettings.visibility = View.VISIBLE
+                layoutStartPoint.visibility = View.VISIBLE
+            } else {
+                layoutTextConditionSettings.visibility = View.VISIBLE
+                layoutColorSettings.visibility = View.GONE
+            }
+        }
 
         when (action.runCondition) {
             com.clickassistant.model.RunCondition.EVERY_RUN -> rbRunEvery.isChecked = true
@@ -927,10 +969,14 @@ class MainActivity : AppCompatActivity() {
                     tvDurationLabel.text = "等待時間 (毫秒)"
                 }
                 ScriptAction.ActionType.CONDITION -> {
-                    layoutStartPoint.visibility = View.GONE
                     layoutEndPoint.visibility = View.GONE
                     layoutDuration.visibility = View.GONE
                     layoutConditionSettings.visibility = View.VISIBLE
+                    if (rgConditionMode.checkedRadioButtonId == R.id.rbModeColorMatch || rgConditionMode.checkedRadioButtonId == R.id.rbModeColorNotMatch) {
+                        layoutStartPoint.visibility = View.VISIBLE
+                    } else {
+                        layoutStartPoint.visibility = View.GONE
+                    }
                 }
             }
         }
@@ -995,6 +1041,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
 
+                val selectedCondMode = when (rgConditionMode.checkedRadioButtonId) {
+                    R.id.rbModeColorMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_MATCH
+                    R.id.rbModeColorNotMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH
+                    else -> com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS
+                }
+
                 val onMatchAct = when (rgOnMatchAction.checkedRadioButtonId) {
                     R.id.rbMatchGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
                     R.id.rbMatchStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
@@ -1023,7 +1075,10 @@ class MainActivity : AppCompatActivity() {
                     remark = remark,
                     runCondition = selectedRunCondition,
                     repeatCount = repeatCount,
+                    conditionMode = selectedCondMode,
                     targetText = etTargetText.text.toString().trim(),
+                    targetColor = etTargetColor.text.toString().trim().ifBlank { "#FF0000" },
+                    colorTolerance = etColorTolerance.text.toString().toIntOrNull()?.coerceIn(0, 100) ?: 20,
                     onMatchAction = onMatchAct,
                     onMatchGotoStep = etMatchGotoStep.text.toString().toIntOrNull() ?: 1,
                     onMissAction = onMissAct,
@@ -1046,6 +1101,17 @@ class MainActivity : AppCompatActivity() {
                 etX1.setText(x.toInt().toString())
                 etY1.setText(y.toInt().toString())
                 alertDialog.show()
+            }
+        }
+
+        btnPickColor.setOnClickListener {
+            alertDialog.hide()
+            startCoordinatePicker { x, y ->
+                etX1.setText(x.toInt().toString())
+                etY1.setText(y.toInt().toString())
+                etTargetColor.setText("#FF0000") // Default fill hex color
+                alertDialog.show()
+                Toast.makeText(this, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})", Toast.LENGTH_SHORT).show()
             }
         }
 
