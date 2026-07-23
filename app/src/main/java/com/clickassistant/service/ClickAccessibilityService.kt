@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -18,6 +19,7 @@ import android.widget.Toast
 import com.clickassistant.model.ConditionMatchMode
 import com.clickassistant.model.MatchResultAction
 import com.clickassistant.model.ScriptAction
+import kotlin.coroutines.resume
 import com.clickassistant.ui.MainActivity
 import kotlinx.coroutines.*
 import kotlin.math.max
@@ -488,6 +490,7 @@ class ClickAccessibilityService : AccessibilityService() {
                 val idStr = node.viewIdResourceName ?: ""
                 idStr.contains(target, ignoreCase = true)
             }
+            else -> false
         }
 
         if (isMatched) {
