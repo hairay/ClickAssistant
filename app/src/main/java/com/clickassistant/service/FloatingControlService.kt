@@ -505,6 +505,7 @@ class FloatingControlService : Service() {
                         )
                         currentActions.add(action)
                         vibrate(40)
+                        showTouchRipple(touchStartX, touchStartY)
                     } else {
                         activeDuration = duration + 50L
                         val action = ScriptAction(
@@ -525,6 +526,7 @@ class FloatingControlService : Service() {
                         )
                         currentActions.add(action)
                         vibrate(60)
+                        showTouchRipple(touchStartX, touchStartY, isSwipe = true, endX = touchEndX, endY = touchEndY)
                     }
 
                     updateCountDisplay()
@@ -572,6 +574,66 @@ class FloatingControlService : Service() {
             try { windowManager?.removeView(v) } catch (_: Exception) {}
             smartCaptureView = null
         }
+    }
+
+    /**
+     * 錄製點擊/滑動時在螢幕上顯示短暫視覺波紋反饋動畫 (Visual Ripple Indicator)
+     */
+    private fun showTouchRipple(startX: Float, startY: Float, isSwipe: Boolean = false, endX: Float = 0f, endY: Float = 0f) {
+        val wm = windowManager ?: return
+
+        val rippleSize = dpToPx(56)
+        val container = android.widget.FrameLayout(this)
+
+        val circleView = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (isSwipe) Color.argb(160, 255, 152, 0) else Color.argb(180, 76, 175, 80))
+                setStroke(dpToPx(3), Color.WHITE)
+            }
+        }
+        val layoutParams = android.widget.FrameLayout.LayoutParams(rippleSize, rippleSize).apply {
+            gravity = Gravity.CENTER
+        }
+        container.addView(circleView, layoutParams)
+
+        val lp = WindowManager.LayoutParams(
+            rippleSize, rippleSize,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (startX - rippleSize / 2f).toInt()
+            y = (startY - rippleSize / 2f).toInt()
+        }
+
+        try {
+            wm.addView(container, lp)
+
+            circleView.scaleX = 0.4f
+            circleView.scaleY = 0.4f
+            circleView.alpha = 1.0f
+
+            circleView.animate()
+                .scaleX(1.4f)
+                .scaleY(1.4f)
+                .alpha(0.0f)
+                .setDuration(350L)
+                .withEndAction {
+                    try { wm.removeView(container) } catch (_: Exception) {}
+                }
+                .start()
+
+            if (isSwipe) {
+                showTouchRipple(endX, endY, isSwipe = false)
+            }
+        } catch (_: Exception) {}
     }
 
     // ================================================================
@@ -662,6 +724,7 @@ class FloatingControlService : Service() {
         ))
         lastRecordedTime = now
         vibrate(30)
+        showTouchRipple(cx.toFloat(), cy.toFloat())
         updateCountDisplay()
         MainActivity.instance?.refreshActionList()
         // 短暫閃爍浮標

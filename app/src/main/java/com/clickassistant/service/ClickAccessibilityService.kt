@@ -463,21 +463,42 @@ class ClickAccessibilityService : AccessibilityService() {
     }
 
     private fun executeAction(action: ScriptAction, offset: Int, currentRun: Int) {
-        val screenW = resources.displayMetrics.widthPixels
-        val screenH = resources.displayMetrics.heightPixels
+        val screenSize = getScreenSize()
+        val curW = screenSize.x.toInt()
+        val curH = screenSize.y.toInt()
 
-        val calcX1 = action.getCalculatedX1(currentRun, screenW, screenH) + offset
-        val calcY1 = action.getCalculatedY1(currentRun, screenW, screenH) + offset
-        val calcX2 = action.getCalculatedX2(currentRun, screenW, screenH) + offset
-        val calcY2 = action.getCalculatedY2(currentRun, screenW, screenH) + offset
+        val recW = if (action.screenWidth > 0) action.screenWidth else curW
+        val recH = if (action.screenHeight > 0) action.screenHeight else curH
+
+        // 🌟 跨裝置自動等比例座標縮放換算 (Auto Coordinate Scaling)
+        val scaleX = if (recW > 0 && recW != curW) curW.toFloat() / recW.toFloat() else 1.0f
+        val scaleY = if (recH > 0 && recH != curH) curH.toFloat() / recH.toFloat() else 1.0f
+
+        val rawX1 = action.getCalculatedX1(currentRun, recW, recH)
+        val rawY1 = action.getCalculatedY1(currentRun, recW, recH)
+        val rawX2 = action.getCalculatedX2(currentRun, recW, recH)
+        val rawY2 = action.getCalculatedY2(currentRun, recW, recH)
+
+        val calcX1 = (rawX1 * scaleX) + offset
+        val calcY1 = (rawY1 * scaleY) + offset
+        val calcX2 = (rawX2 * scaleX) + offset
+        val calcY2 = (rawY2 * scaleY) + offset
 
         when (action.type) {
             ScriptAction.ActionType.CLICK -> {
-                Log.d("ClickAssistant", "執行點擊 (輪次 $currentRun) 座標: ($calcX1, $calcY1) [運算式: ${action.x1Expr}, ${action.y1Expr}]")
+                if (scaleX != 1.0f || scaleY != 1.0f) {
+                    Log.d("ClickAssistant", "執行點擊 (輪次 $currentRun) 縮放前: ($rawX1, $rawY1) ➔ 縮放後: ($calcX1, $calcY1) [換算比例: ${scaleX}x${scaleY}]")
+                } else {
+                    Log.d("ClickAssistant", "執行點擊 (輪次 $currentRun) 座標: ($calcX1, $calcY1)")
+                }
                 performClickGesture(calcX1, calcY1)
             }
             ScriptAction.ActionType.SWIPE -> {
-                Log.d("ClickAssistant", "執行滑動 (輪次 $currentRun) 起點: ($calcX1, $calcY1) ➔ 終點: ($calcX2, $calcY2)")
+                if (scaleX != 1.0f || scaleY != 1.0f) {
+                    Log.d("ClickAssistant", "執行滑動 (輪次 $currentRun) 縮放前: ($rawX1, $rawY1)->($rawX2, $rawY2) ➔ 縮放後: ($calcX1, $calcY1)->($calcX2, $calcY2)")
+                } else {
+                    Log.d("ClickAssistant", "執行滑動 (輪次 $currentRun) 起點: ($calcX1, $calcY1) ➔ 終點: ($calcX2, $calcY2)")
+                }
                 performSwipeGesture(calcX1, calcY1, calcX2, calcY2, max(action.duration, 100L))
             }
             ScriptAction.ActionType.WAIT -> { /* handled by caller */ }
