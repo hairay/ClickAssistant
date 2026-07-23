@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
 
     fun refreshActionList() {
         runOnUiThread {
-            actionAdapter.updateActions(FloatingControlService.currentActions.toList())
+            actionAdapter.updateData(FloatingControlService.currentActions.toList())
             updateActionCountFromService()
         }
     }

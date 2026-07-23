@@ -2,6 +2,7 @@ package com.clickassistant.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
