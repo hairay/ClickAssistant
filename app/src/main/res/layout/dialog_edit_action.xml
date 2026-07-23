@@ -85,21 +85,21 @@
                 android:layout_marginBottom="8dp">
 
                 <RadioButton
-                    android:id="@+id/rbModeText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/black"
-                    android:textSize="13sp"
-                    android:checked="true"
-                    android:text="🔤 文字/描述比對 (一般 App 適用)"/>
-
-                <RadioButton
                     android:id="@+id/rbModeColorMatch"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textColor="@color/black"
                     android:textSize="13sp"
+                    android:checked="true"
                     android:text="🎨 螢幕像素顏色匹配 (遊戲特別推薦)"/>
+
+                <RadioButton
+                    android:id="@+id/rbModeText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="🔤 文字/描述比對 (一般 App 適用)"/>
 
                 <RadioButton
                     android:id="@+id/rbModeColorNotMatch"
@@ -115,7 +115,8 @@
                 android:id="@+id/layoutTextConditionSettings"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:visibility="gone">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -143,7 +144,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:visibility="gone"
+                android:visibility="visible"
                 android:layout_marginBottom="12dp">
 
                 <Button
