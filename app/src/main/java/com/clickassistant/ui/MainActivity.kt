@@ -519,45 +519,32 @@ class MainActivity : AppCompatActivity() {
             val jsonStr = config.toJson().toString(2)
             pendingExportJson = jsonStr
 
-            val options = arrayOf("💾 儲存為 .json 檔案 (儲存至手機資料夾)", "📋 複製 JSON 內容至剪貼簿")
+            // 自動將 JSON 複製至剪貼簿
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
+            clipboard.setPrimaryClip(clip)
+
+            val textView = TextView(this).apply {
+                text = jsonStr
+                setTextIsSelectable(true)
+                setPadding(32, 16, 32, 16)
+                textSize = 13f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextColor(getColor(R.color.black))
+            }
+            val scrollView = ScrollView(this).apply {
+                addView(textView)
+            }
 
             AlertDialog.Builder(this)
                 .setTitle("📤 匯出腳本「$name」")
-                .setItems(options) { _, which ->
-                    when (which) {
-                        0 -> {
-                            // 檔案匯出 (SAF)
-                            val defaultFileName = if (name.endsWith(".json")) name else "$name.json"
-                            exportJsonLauncher.launch(defaultFileName)
-                        }
-                        1 -> {
-                            // 複製至剪貼簿
-                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
-                            clipboard.setPrimaryClip(clip)
-
-                            val textView = TextView(this).apply {
-                                text = jsonStr
-                                setTextIsSelectable(true)
-                                setPadding(32, 16, 32, 16)
-                                textSize = 13f
-                                typeface = android.graphics.Typeface.MONOSPACE
-                                setTextColor(getColor(R.color.black))
-                            }
-                            val scrollView = ScrollView(this).apply {
-                                addView(textView)
-                            }
-
-                            AlertDialog.Builder(this)
-                                .setTitle("📋 腳本 JSON 預覽")
-                                .setMessage("內容已成功複製到剪貼簿！")
-                                .setView(scrollView)
-                                .setPositiveButton("確定", null)
-                                .show()
-                        }
-                    }
+                .setMessage("內容已自動複製到剪貼簿！可直接貼上分享，或點擊「💾 儲存為 .json 檔案」進行備份：")
+                .setView(scrollView)
+                .setPositiveButton("💾 儲存為 .json 檔案") { _, _ ->
+                    val defaultFileName = if (name.endsWith(".json")) name else "$name.json"
+                    exportJsonLauncher.launch(defaultFileName)
                 }
-                .setNegativeButton("取消", null)
+                .setNeutralButton("確定關閉", null)
                 .show()
         } catch (e: Exception) {
             Toast.makeText(this, "❌ 匯出失敗: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -577,49 +564,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showImportScriptDialog() {
-        val options = arrayOf("📂 選擇 .json 檔案匯入", "✏️ 貼上 JSON 文字匯入")
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 16)
+        }
 
-        AlertDialog.Builder(this)
-            .setTitle("📥 匯入腳本")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        // 從檔案系統選取 .json 匯入
-                        importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                    }
-                    1 -> {
-                        // 貼上 JSON 文字匯入
-                        showPasteJsonImportDialog()
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
+        val btnPickFile = Button(this).apply {
+            text = "📂 從手機資料夾選擇 .json 檔案"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = getDrawable(R.drawable.floating_btn_bg)
+            setPadding(32, 20, 32, 20)
+        }
 
-    private fun showPasteJsonImportDialog() {
+        val tvOr = TextView(this).apply {
+            text = "────── 或在下方貼上 JSON 內容 ──────"
+            textSize = 12f
+            setTextColor(getColor(R.color.gray))
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 16)
+        }
+
         val editText = EditText(this).apply {
-            hint = "請在此處貼上導出的腳本 JSON 內容"
-            setPadding(32, 32, 32, 32)
+            hint = "請在此處貼上腳本 JSON 內容..."
+            setPadding(24, 24, 24, 24)
             gravity = Gravity.TOP or Gravity.START
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 6
-            maxLines = 15
+            minLines = 5
+            maxLines = 10
+            textSize = 13f
+            typeface = android.graphics.Typeface.MONOSPACE
             setTextColor(getColor(R.color.black))
             background = getDrawable(R.drawable.edit_text_bg)
         }
-        val container = FrameLayout(this).apply {
-            setPadding(32, 16, 32, 16)
-            addView(editText)
+
+        layout.addView(btnPickFile)
+        layout.addView(tvOr)
+        layout.addView(editText)
+
+        var alertDialog: AlertDialog? = null
+
+        btnPickFile.setOnClickListener {
+            alertDialog?.dismiss()
+            try {
+                importJsonLauncher.launch(arrayOf("*/*"))
+            } catch (e: Exception) {
+                Toast.makeText(this, "無法開啟檔案選擇器: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
         }
 
-        AlertDialog.Builder(this)
-            .setTitle("✏️ 貼上 JSON 文字匯入")
-            .setView(container)
-            .setPositiveButton("匯入") { dialog, _ ->
+        alertDialog = AlertDialog.Builder(this)
+            .setTitle("📥 匯入腳本")
+            .setView(layout as View)
+            .setPositiveButton("匯入貼上內容") { dialog, _ ->
                 val inputJson = editText.text.toString().trim()
                 if (inputJson.isEmpty()) {
-                    Toast.makeText(this, "⚠️ 輸入內容不能為空", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "⚠️ 請點擊上方選擇 .json 檔案或貼上 JSON 內容", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 applyImportedJson(inputJson)
