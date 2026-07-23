@@ -194,7 +194,7 @@ class ClickAccessibilityService : AccessibilityService() {
                             } else {
                                 // 在主執行緒執行手勢
                                 withContext(Dispatchers.Main) {
-                                    executeAction(action, offsets.getOrElse(index) { 0 }, loop + 1)
+                                    executeAction(action, offsets.getOrElse(index) { 0 }, loop + 1, antiDetection)
                                 }
                             }
 
@@ -462,7 +462,7 @@ class ClickAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun executeAction(action: ScriptAction, offset: Int, currentRun: Int) {
+    private fun executeAction(action: ScriptAction, offset: Int, currentRun: Int, antiDetection: Boolean = false) {
         val screenSize = getScreenSize()
         val curW = screenSize.x.toInt()
         val curH = screenSize.y.toInt()
@@ -491,7 +491,7 @@ class ClickAccessibilityService : AccessibilityService() {
                 } else {
                     Log.d("ClickAssistant", "執行點擊 (輪次 $currentRun) 座標: ($calcX1, $calcY1)")
                 }
-                performClickGesture(calcX1, calcY1)
+                performClickGesture(calcX1, calcY1, antiDetection)
             }
             ScriptAction.ActionType.SWIPE -> {
                 if (scaleX != 1.0f || scaleY != 1.0f) {
@@ -499,7 +499,7 @@ class ClickAccessibilityService : AccessibilityService() {
                 } else {
                     Log.d("ClickAssistant", "執行滑動 (輪次 $currentRun) 起點: ($calcX1, $calcY1) ➔ 終點: ($calcX2, $calcY2)")
                 }
-                performSwipeGesture(calcX1, calcY1, calcX2, calcY2, max(action.duration, 100L))
+                performSwipeGesture(calcX1, calcY1, calcX2, calcY2, max(action.duration, 100L), antiDetection)
             }
             ScriptAction.ActionType.WAIT -> { /* handled by caller */ }
             ScriptAction.ActionType.CONDITION -> { /* handled by caller */ }
@@ -515,22 +515,23 @@ class ClickAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 點擊手勢 — 使用完整路徑確保有效
+     * 點擊手勢 — 支援防封號擬人化隨機按壓時間
      */
-    private fun performClickGesture(x: Float, y: Float) {
+    private fun performClickGesture(x: Float, y: Float, antiDetection: Boolean = false) {
         try {
             val path = Path().apply {
                 moveTo(x, y)
                 lineTo(x + 1f, y + 1f)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0, 100L)
+            // 🌟 防封號擬人化：按壓時間隨機化 (85ms ~ 165ms)，避免固定 100ms
+            val pressDuration = if (antiDetection) Random.nextLong(85L, 165L) else 100L
+            val stroke = GestureDescription.StrokeDescription(path, 0, pressDuration)
             val gesture = GestureDescription.Builder()
                 .addStroke(stroke)
                 .build()
 
-            Log.d("ClickAssistant", "dispatchGesture click ($x, $y)")
+            Log.d("ClickAssistant", "dispatchGesture click ($x, $y), pressDuration=${pressDuration}ms")
             val result = dispatchGesture(gesture, null, mainHandler)
-            Log.d("ClickAssistant", "dispatchGesture result: $result")
             if (!result) {
                 Log.w("ClickAssistant", "dispatchGesture 回傳 false")
                 showToast("手勢失敗 ($x, $y)")
@@ -541,20 +542,35 @@ class ClickAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 滑動手勢
+     * 滑動手勢 — 支援防封號擬人化貝茲曲線 (Bezier Curved Swipe)
      */
-    private fun performSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+    private fun performSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long, antiDetection: Boolean = false) {
         try {
             val path = Path().apply {
                 moveTo(x1, y1)
-                lineTo(x2, y2)
+                if (antiDetection) {
+                    // 🌟 防封號擬人化：構建二次貝茲曲線，模擬人類手指劃過時的自然弧度
+                    val midX = (x1 + x2) / 2f
+                    val midY = (y1 + y2) / 2f
+                    val offsetX = Random.nextFloat() * 40f - 20f
+                    val offsetY = Random.nextFloat() * 40f - 20f
+                    quadTo(midX + offsetX, midY + offsetY, x2, y2)
+                } else {
+                    lineTo(x2, y2)
+                }
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0, duration)
+            val strokeDuration = if (antiDetection) {
+                val jitter = (duration * 0.15).toLong().coerceAtLeast(20L)
+                (duration + Random.nextLong(-jitter, jitter + 1)).coerceAtLeast(100L)
+            } else {
+                duration
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0, strokeDuration)
             val gesture = GestureDescription.Builder()
                 .addStroke(stroke)
                 .build()
 
-            Log.d("ClickAssistant", "dispatchGesture swipe ($x1,$y1)->($x2,$y2)")
+            Log.d("ClickAssistant", "dispatchGesture swipe ($x1,$y1)->($x2,$y2), strokeDuration=${strokeDuration}ms")
             val result = dispatchGesture(gesture, null, mainHandler)
             if (!result) {
                 Log.w("ClickAssistant", "dispatchGesture swipe 回傳 false")

@@ -369,15 +369,8 @@ class MainActivity : AppCompatActivity() {
      * 儲存腳本 — 從 FloatingControlService 讀取動作
      */
     private fun saveScript() {
-        val name = etScriptName.text.toString().ifBlank { "default" }
-
-        // 從靜態變數讀取當前錄製的動作
+        val name = etScriptName.text.toString().trim().ifEmpty { "default" }
         val actions = FloatingControlService.currentActions.toList()
-
-        if (actions.isEmpty()) {
-            Toast.makeText(this, "⚠️ 沒有動作可儲存，請先錄製或載入", Toast.LENGTH_LONG).show()
-            return
-        }
 
         val desc = FloatingControlService.recordedScreenInfo.ifBlank {
             val dm = resources.displayMetrics
@@ -395,8 +388,18 @@ class MainActivity : AppCompatActivity() {
             antiDetection = switchAntiDetection.isChecked
         )
 
-        if (repository.save(config)) {
-            Toast.makeText(this, "✅ 已儲存「$name」（${actions.size} 個動作 | $desc）", Toast.LENGTH_SHORT).show()
+        // 同步寫入 FloatingControlService 當前設定
+        FloatingControlService.configIntervalMs = config.intervalMs
+        FloatingControlService.configLoopCount = config.loopCount
+        FloatingControlService.configLoopIntervalMs = config.loopIntervalMs
+        FloatingControlService.configRandomOffset = config.randomOffset
+        FloatingControlService.configAntiDetection = config.antiDetection
+
+        // 寫入 SharedPreferences (commit 立即寫入磁碟)
+        val success = repository.save(config)
+
+        if (success) {
+            Toast.makeText(this, "✅ 已成功儲存腳本「$name」（${actions.size} 個動作）", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(this, "❌ 儲存失敗", Toast.LENGTH_SHORT).show()
         }
