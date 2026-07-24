@@ -1014,11 +1014,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 🌟 視窗完成載入 50ms 後，將目前原本設定的座標精準繪製為小紅圈 ⊕
-        if (currentX != null && currentY != null && currentX > 0f && currentY > 0f) {
-            pickView.postDelayed({
-                renderDotAtRawScreen(currentX, currentY, false)
-            }, 50L)
+        // 🌟 視窗完成載入後，將目前原本設定的座標精準繪製為小紅圈 ⊕
+        // 若 currentX / currentY 為空（例如新增動作），預設顯示於螢幕中心，確保使用者永遠能看見小紅圈標記
+        val displayMetrics = resources.displayMetrics
+        val initX = if (currentX != null && currentX > 0f) currentX else displayMetrics.widthPixels / 2f
+        val initY = if (currentY != null && currentY > 0f) currentY else displayMetrics.heightPixels / 2f
+
+        pickView.post {
+            renderDotAtRawScreen(initX, initY, isNew = (currentX == null || currentX <= 0f))
         }
 
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -1030,9 +1033,6 @@ class MainActivity : AppCompatActivity() {
                 val rawX = event.rawX
                 val rawY = event.rawY
                 vibrate(40)
-
-                // 立即將 ⊕ 紅圈精準更新移至手指點擊位置 (無 Y 軸偏移)
-                renderDotAtRawScreen(rawX, rawY, isNew = true)
 
                 fun finishAndReturn(colorHex: String?) {
                     mainHandler.postDelayed({
@@ -1047,20 +1047,28 @@ class MainActivity : AppCompatActivity() {
                         startActivity(bringFrontIntent)
 
                         onPicked(rawX, rawY, colorHex)
-                    }, 100L)
+                    }, 120L)
                 }
 
                 if (isColorPick) {
-                    // 🌟 關鍵修復：在 App 還在背景、全螢幕僅有透明點選層與底下遊戲畫面時，立即進行截圖取色！
-                    val service = ClickAccessibilityServiceManager.instance
-                    if (service != null) {
-                        service.capturePixelColorPublic(rawX, rawY) { hex ->
-                            finishAndReturn(hex)
+                    // 🌟 關鍵修復：進行截圖取色前，先將選取層設為 INVISIBLE 隱藏並延遲 50ms，確保 SurfaceFlinger 完全刷新無遮擋畫面！
+                    pickView.visibility = View.INVISIBLE
+                    pickView.postDelayed({
+                        val service = ClickAccessibilityServiceManager.instance
+                        if (service != null) {
+                            service.capturePixelColorPublic(rawX, rawY) { hex ->
+                                pickView.visibility = View.VISIBLE
+                                renderDotAtRawScreen(rawX, rawY, isNew = true)
+                                finishAndReturn(hex)
+                            }
+                        } else {
+                            pickView.visibility = View.VISIBLE
+                            renderDotAtRawScreen(rawX, rawY, isNew = true)
+                            finishAndReturn(null)
                         }
-                    } else {
-                        finishAndReturn(null)
-                    }
+                    }, 50L)
                 } else {
+                    renderDotAtRawScreen(rawX, rawY, isNew = true)
                     finishAndReturn(null)
                 }
             }
@@ -1398,9 +1406,11 @@ class MainActivity : AppCompatActivity() {
                 etY1.setText(y.toInt().toString())
                 if (hex != null) {
                     etTargetColor.setText(hex)
+                    Toast.makeText(this@MainActivity, "🎨 已成功取得座標 (${x.toInt()}, ${y.toInt()}) 顏色色碼: $hex", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "⚠️ 無法讀取螢幕顏色（請確保無障礙服務「自動點擊助理」已在系統設定重新關閉再啟用以載入截圖權限）", Toast.LENGTH_LONG).show()
                 }
                 alertDialog.show()
-                Toast.makeText(this@MainActivity, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})${if (hex != null) " 顏色: $hex" else "（像素顏色需 Android 11+ 才可取樣）"}", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1675,9 +1685,11 @@ class MainActivity : AppCompatActivity() {
                 etY1.setText(y.toInt().toString())
                 if (hex != null) {
                     etTargetColor.setText(hex)
+                    Toast.makeText(this@MainActivity, "🎨 已成功取得座標 (${x.toInt()}, ${y.toInt()}) 顏色色碼: $hex", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "⚠️ 無法讀取螢幕顏色（請確保無障礙服務「自動點擊助理」已在系統設定重新關閉再啟用以載入截圖權限）", Toast.LENGTH_LONG).show()
                 }
                 alertDialog.show()
-                Toast.makeText(this@MainActivity, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})${if (hex != null) " 顏色: $hex" else "（像素顏色需 Android 11+ 才可取樣）"}", Toast.LENGTH_SHORT).show()
             }
         }
 

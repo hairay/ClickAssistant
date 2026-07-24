@@ -193,8 +193,9 @@ class ClickAccessibilityService : AccessibilityService() {
                                     val recW = if (action.screenWidth > 0) action.screenWidth else curW
                                     val recH = if (action.screenHeight > 0) action.screenHeight else curH
 
-                                    val scaleX = if (recW > 0 && recW != curW) curW.toFloat() / recW.toFloat() else 1.0f
-                                    val scaleY = if (recH > 0 && recH != curH) curH.toFloat() / recH.toFloat() else 1.0f
+                                    // 🌟 關鍵修復：僅當螢幕寬高顯著不同 (>15% 跨裝置差異) 時才進行座標比例縮放，避免同裝置因 status bar/nav bar 造成的 Y 軸偏移
+                                    val scaleX = if (recW > 0 && kotlin.math.abs(curW - recW) > curW * 0.15f) curW.toFloat() / recW.toFloat() else 1.0f
+                                    val scaleY = if (recH > 0 && kotlin.math.abs(curH - recH) > curH * 0.15f) curH.toFloat() / recH.toFloat() else 1.0f
 
                                     val targetX = action.getCalculatedX1(loop + 1, recW, recH) * scaleX
                                     val targetY = action.getCalculatedY1(loop + 1, recW, recH) * scaleY
@@ -566,23 +567,121 @@ class ClickAccessibilityService : AccessibilityService() {
             onResult(null)
             return
         }
+        val screenSize = getScreenSize()
+        val screenW = screenSize.x.coerceAtLeast(1f)
+        val screenH = screenSize.y.coerceAtLeast(1f)
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val bitmap = captureScreenBitmapSync()
                 if (bitmap != null) {
-                    val pxX = x.toInt().coerceIn(0, bitmap.width - 1)
-                    val pxY = y.toInt().coerceIn(0, bitmap.height - 1)
+                    val pxX = (x * bitmap.width / screenW).toInt().coerceIn(0, bitmap.width - 1)
+                    val pxY = (y * bitmap.height / screenH).toInt().coerceIn(0, bitmap.height - 1)
                     val pxColor = bitmap.getPixel(pxX, pxY)
-                    val hex = String.format("#%06X", 0xFFFFFF and pxColor)
+                    val r = android.graphics.Color.red(pxColor)
+                    val g = android.graphics.Color.green(pxColor)
+                    val b = android.graphics.Color.blue(pxColor)
+                    val hex = String.format("#%02X%02X%02X", r, g, b)
+                    Log.d("ClickAssistant", "取樣點 ($x, $y) -> Bitmap像素 ($pxX, $pxY), 格式: $hex (RGB: $r, $g, $b)")
                     bitmap.recycle()
                     withContext(Dispatchers.Main) { onResult(hex) }
                 } else {
+                    Log.w("ClickAssistant", "capturePixelColorPublic 取得 bitmap 為 null")
                     withContext(Dispatchers.Main) { onResult(null) }
                 }
             } catch (e: Exception) {
                 Log.e("ClickAssistant", "capturePixelColorPublic 錯誤", e)
                 withContext(Dispatchers.Main) { onResult(null) }
             }
+        }
+    }
+
+    private fun hardwareToSoftwareBitmap(hwBitmap: android.graphics.Bitmap): android.graphics.Bitmap? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val width = hwBitmap.width
+                val height = hwBitmap.height
+                val renderNode = android.graphics.RenderNode("hwToSw")
+                renderNode.setPosition(0, 0, width, height)
+                val canvas = renderNode.beginRecording()
+                canvas.drawBitmap(hwBitmap, 0f, 0f, null)
+                renderNode.endRecording()
+
+                val imageReader = android.media.ImageReader.newInstance(
+                    width, height,
+                    android.graphics.PixelFormat.RGBA_8888, 1
+                )
+                val hardwareRenderer = android.graphics.HardwareRenderer()
+                hardwareRenderer.setSurface(imageReader.surface)
+                hardwareRenderer.setContentRoot(renderNode)
+                hardwareRenderer.createRenderRequest().syncAndDraw()
+
+                val image = imageReader.acquireNextImage() ?: return null
+                val plane = image.planes[0]
+                val buffer = plane.buffer
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val rowPadding = rowStride - pixelStride * width
+
+                val paddedWidth = width + rowPadding / pixelStride
+                val swBitmap = android.graphics.Bitmap.createBitmap(paddedWidth, height, android.graphics.Bitmap.Config.ARGB_8888)
+                swBitmap.copyPixelsFromBuffer(buffer)
+
+                image.close()
+                imageReader.close()
+                hardwareRenderer.destroy()
+
+                if (paddedWidth != width) {
+                    val cropped = android.graphics.Bitmap.createBitmap(swBitmap, 0, 0, width, height)
+                    swBitmap.recycle()
+                    cropped
+                } else {
+                    swBitmap
+                }
+            } else {
+                hwBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            }
+        } catch (e: Exception) {
+            Log.e("ClickAssistant", "hardwareToSoftwareBitmap 轉換例外", e)
+            null
+        }
+    }
+
+    private suspend fun captureScreenBitmapSync(): android.graphics.Bitmap? = kotlin.coroutines.suspendCoroutine { continuation ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        CoroutineScope(Dispatchers.Default).launch {
+                            var swBitmap: android.graphics.Bitmap? = null
+                            try {
+                                val buffer = screenshot.hardwareBuffer
+                                val colorSpace = screenshot.colorSpace ?: android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
+                                val hwBitmap = android.graphics.Bitmap.wrapHardwareBuffer(buffer, colorSpace)
+                                if (hwBitmap != null) {
+                                    swBitmap = hardwareToSoftwareBitmap(hwBitmap)
+                                    hwBitmap.recycle()
+                                }
+                                buffer.close()
+                            } catch (e: Exception) {
+                                Log.e("ClickAssistant", "HardwareBuffer 轉換成 Software Bitmap 失敗", e)
+                            }
+                            continuation.resume(swBitmap)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        Log.w("ClickAssistant", "takeScreenshot 失敗 errorCode=$errorCode")
+                        continuation.resume(null)
+                    }
+                })
+            } catch (e: Exception) {
+                Log.e("ClickAssistant", "takeScreenshot 呼叫異常", e)
+                continuation.resume(null)
+            }
+        } else {
+            Log.w("ClickAssistant", "captureScreenBitmapSync: API < 30，不支援截圖功能")
+            continuation.resume(null)
         }
     }
 
@@ -713,7 +812,7 @@ class ClickAccessibilityService : AccessibilityService() {
         y: Float,
         targetColorHex: String,
         tolerance: Int
-    ): Boolean = withContext(Dispatchers.Main) {
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                 Log.w("ClickAssistant", "顏色比對不支援 Android 10 以下 (API < 30)")
@@ -734,19 +833,32 @@ class ClickAccessibilityService : AccessibilityService() {
             val isMatch = try {
                 val pxX = x.toInt().coerceIn(0, bitmap.width - 1)
                 val pxY = y.toInt().coerceIn(0, bitmap.height - 1)
+                val maxDiff = (255 * (tolerance / 100f)).toInt().coerceAtLeast(1)
 
-                val pxColor = bitmap.getPixel(pxX, pxY)
-                val r = android.graphics.Color.red(pxColor)
-                val g = android.graphics.Color.green(pxColor)
-                val b = android.graphics.Color.blue(pxColor)
+                var matched = false
+                // 🌟 關鍵修復：抽樣標點與周圍 3x3 區域像素，避免手指微小誤差或字型抗鋸齒邊緣導致比對失敗
+                for (dx in -1..1) {
+                    for (dy in -1..1) {
+                        val cx = (pxX + dx).coerceIn(0, bitmap.width - 1)
+                        val cy = (pxY + dy).coerceIn(0, bitmap.height - 1)
+                        val pxColor = bitmap.getPixel(cx, cy)
+                        val r = android.graphics.Color.red(pxColor)
+                        val g = android.graphics.Color.green(pxColor)
+                        val b = android.graphics.Color.blue(pxColor)
 
-                val diffR = kotlin.math.abs(r - targetR)
-                val diffG = kotlin.math.abs(g - targetG)
-                val diffB = kotlin.math.abs(b - targetB)
+                        val diffR = kotlin.math.abs(r - targetR)
+                        val diffG = kotlin.math.abs(g - targetG)
+                        val diffB = kotlin.math.abs(b - targetB)
 
-                val matchResult = diffR <= tolerance && diffG <= tolerance && diffB <= tolerance
-                Log.d("ClickAssistant", "像素色彩比對於 ($pxX, $pxY): 實際 RGB($r, $g, $b) vs 目標 RGB($targetR, $targetG, $targetB) -> 差異 R:$diffR, G:$diffG, B:$diffB (容差: $tolerance) -> 匹配: $matchResult")
-                matchResult
+                        if (diffR <= maxDiff && diffG <= maxDiff && diffB <= maxDiff) {
+                            matched = true
+                            Log.d("ClickAssistant", "像素色彩匹配成功於 ($cx, $cy): 實際 RGB($r, $g, $b) vs 目標 RGB($targetR, $targetG, $targetB) -> 門檻: $maxDiff")
+                            break
+                        }
+                    }
+                    if (matched) break
+                }
+                matched
             } finally {
                 bitmap.recycle()
             }
@@ -754,36 +866,6 @@ class ClickAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             Log.e("ClickAssistant", "checkPixelColorMatchOnScreen 錯誤", e)
             false
-        }
-    }
-
-    private suspend fun captureScreenBitmapSync(): android.graphics.Bitmap? = kotlin.coroutines.suspendCoroutine { continuation ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        try {
-                            val buffer = screenshot.hardwareBuffer
-                            val colorSpace = screenshot.colorSpace
-                            val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(buffer, colorSpace)?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                            buffer.close()
-                            continuation.resume(bitmap)
-                        } catch (e: Exception) {
-                            continuation.resume(null)
-                        }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        Log.w("ClickAssistant", "takeScreenshot 失敗 errorCode=$errorCode")
-                        continuation.resume(null)
-                    }
-                })
-            } catch (e: Exception) {
-                continuation.resume(null)
-            }
-        } else {
-            Log.w("ClickAssistant", "captureScreenBitmapSync: API < 30，不支援截圖功能")
-            continuation.resume(FloatingControlService.instance?.captureScreenBitmap())
         }
     }
 }
