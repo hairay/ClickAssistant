@@ -27,12 +27,14 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.view.WindowManager
 import android.view.MotionEvent
 import android.view.Gravity
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -74,7 +76,7 @@ class MainActivity : AppCompatActivity() {
     ) { updateOverlayStatus() }
 
     private val exportJsonLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("*/*")
     ) { uri: Uri? ->
         uri?.let { saveJsonToUri(it) }
     }
@@ -378,7 +380,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isFloatingServiceRunning(): Boolean {
-        val service = android.app.ActivityManager.RunningServiceInfo::class.java
         val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
         for (s in am.getRunningServices(Int.MAX_VALUE)) {
             if (s.service.className == FloatingControlService::class.java.name) return true
@@ -526,6 +527,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val name = etScriptName.text.toString().trim().ifEmpty { "unnamed" }
+        val defaultFileName = if (name.endsWith(".json")) name else "$name.json"
         val desc = FloatingControlService.recordedScreenInfo.ifBlank {
             val dm = resources.displayMetrics
             "錄製螢幕解析度: ${dm.widthPixels}x${dm.heightPixels}"
@@ -545,35 +547,179 @@ class MainActivity : AppCompatActivity() {
             val jsonStr = config.toJson().toString(2)
             pendingExportJson = jsonStr
 
-            // 自動將 JSON 複製至剪貼簿
-            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
-            clipboard.setPrimaryClip(clip)
+            val layout = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16))
+            }
+
+            val successBtnBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpToPx(8).toFloat()
+                setColor(Color.parseColor("#2E7D32")) // 鮮明翡翠綠
+            }
+
+            val primaryBtnBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpToPx(8).toFloat()
+                setColor(Color.parseColor("#1565C0")) // 鮮明皇家藍
+            }
+
+            val purpleBtnBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpToPx(8).toFloat()
+                setColor(Color.parseColor("#6A1B9A")) // 鮮明紫色
+            }
+
+            val btnDirectDownloads = Button(this).apply {
+                text = "💾 一鍵儲存至「下載資料夾 (Downloads)」"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = successBtnBg
+                setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12))
+            }
+
+            val btnPickFolder = Button(this).apply {
+                text = "📁 自訂資料夾儲存 (系統選擇器)"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = primaryBtnBg
+                setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dpToPx(10) }
+            }
+
+            val btnShareFile = Button(this).apply {
+                text = "📤 傳送 / 分享腳本檔案 (.json)"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = purpleBtnBg
+                setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dpToPx(10) }
+            }
+
+            val tvPreviewTitle = TextView(this).apply {
+                text = "────── 腳本 JSON 內容預覽 ──────"
+                textSize = 12f
+                setTextColor(getColor(R.color.gray))
+                gravity = Gravity.CENTER
+                setPadding(0, dpToPx(16), 0, dpToPx(8))
+            }
 
             val textView = TextView(this).apply {
                 text = jsonStr
                 setTextIsSelectable(true)
-                setPadding(32, 16, 32, 16)
-                textSize = 13f
+                setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12))
+                textSize = 12f
                 typeface = android.graphics.Typeface.MONOSPACE
                 setTextColor(getColor(R.color.black))
+                background = getDrawable(R.drawable.edit_text_bg)
             }
+
             val scrollView = ScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dpToPx(150)
+                )
                 addView(textView)
             }
 
-            AlertDialog.Builder(this)
-                .setTitle("📤 匯出腳本「$name」")
-                .setMessage("內容已自動複製到剪貼簿！可直接貼上分享，或點擊「💾 儲存為 .json 檔案」進行備份：")
-                .setView(scrollView)
-                .setPositiveButton("💾 儲存為 .json 檔案") { _, _ ->
-                    val defaultFileName = if (name.endsWith(".json")) name else "$name.json"
+            layout.addView(btnDirectDownloads)
+            layout.addView(btnPickFolder)
+            layout.addView(btnShareFile)
+            layout.addView(tvPreviewTitle)
+            layout.addView(scrollView)
+
+            var dialogRef: AlertDialog? = null
+
+            btnPickFolder.setOnClickListener {
+                dialogRef?.dismiss()
+                try {
                     exportJsonLauncher.launch(defaultFileName)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "無法開啟檔案選擇器: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
-                .setNeutralButton("確定關閉", null)
+            }
+
+            btnDirectDownloads.setOnClickListener {
+                saveJsonToDownloads(defaultFileName, jsonStr)
+            }
+
+            btnShareFile.setOnClickListener {
+                shareJsonFile(defaultFileName, jsonStr)
+            }
+
+            dialogRef = AlertDialog.Builder(this)
+                .setTitle("📤 匯出腳本「$name」")
+                .setView(layout)
+                .setPositiveButton("📋 複製 JSON 內容") { _, _ ->
+                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    val clip = android.content.ClipData.newPlainText("ClickAssistant Script", jsonStr)
+                    clipboard.setPrimaryClip(clip)
+                    Toast.makeText(this, "📋 已將 JSON 腳本內容複製到剪貼簿", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("關閉", null)
                 .show()
+
         } catch (e: Exception) {
             Toast.makeText(this, "❌ 匯出失敗: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveJsonToDownloads(fileName: String, jsonStr: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(jsonStr.toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(this, "✅ 已成功儲存至 Downloads/$fileName", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, "❌ 寫入 Downloads 失敗", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                if (!downloadsDir.exists()) downloadsDir.mkdirs()
+                val targetFile = java.io.File(downloadsDir, fileName)
+                targetFile.writeText(jsonStr, Charsets.UTF_8)
+                Toast.makeText(this, "✅ 已成功儲存至 ${targetFile.absolutePath}", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "❌ 儲存失敗: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareJsonFile(fileName: String, jsonStr: String) {
+        try {
+            val cacheFile = java.io.File(cacheDir, fileName)
+            cacheFile.writeText(jsonStr, Charsets.UTF_8)
+            val contentUri: Uri = androidx.core.content.FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                cacheFile
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, "📤 分享腳本檔案"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "❌ 分享失敗: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -725,37 +871,89 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startCoordinatePicker(onPicked: (Float, Float) -> Unit) {
+    private fun dpToPx(dp: Int): Int {
+        val density = resources.displayMetrics.density
+        return (dp * density).toInt()
+    }
+
+    private fun parseCoordinateString(text: String): Float? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        return trimmed.toFloatOrNull() ?: try {
+            com.clickassistant.util.MathExpressionEvaluator.eval(trimmed, 1).toFloat()
+        } catch (_: Exception) { null }
+    }
+
+    private fun startCoordinatePicker(
+        currentX: Float? = null,
+        currentY: Float? = null,
+        isColorPick: Boolean = false,
+        onPicked: (Float, Float, String?) -> Unit
+    ) {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "需要有懸浮視窗權限才能在螢幕上點選選取座標", Toast.LENGTH_SHORT).show()
             requestOverlayPermission()
             return
         }
 
-        // 將 App 主介面推至背景，讓使用者直接看到下方的遊戲/目標畫面
+        // 🌟 隱藏懸浮控制服務的浮標，確保畫面 100% 無多餘紅圈干擾
+        FloatingControlService.instance?.hideRecordingDotPublic()
+
+        // 🌟 100% 確保將 App 推至背景，直達下方遊戲畫面
         moveTaskToBack(true)
 
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        // 🌟 關鍵修正：背景設為完全透明 (Color.TRANSPARENT)，絕不加任何黑色遮擋層，確保遊戲畫面 100% 清晰！
         val pickView = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(80, 0, 0, 0)) // 30% opacity dim screen
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        // 🌟 頂部極簡提示橫條帶 [✕ 取消] 按鈕
+        val topContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dpToPx(16), dpToPx(8), dpToPx(16), dpToPx(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpToPx(20).toFloat()
+                setColor(Color.argb(220, 20, 20, 20))
+                setStroke(dpToPx(1), Color.argb(100, 255, 255, 255))
+            }
         }
 
         val guideText = TextView(this).apply {
-            text = "🎯 請點選螢幕任意位置選取座標"
+            text = if (isColorPick) "🎨 請點選螢幕選取目標顏色與座標" else "🎯 請點選螢幕選取目標座標"
             setTextColor(Color.WHITE)
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.argb(220, 37, 99, 235)) // Royal Blue background
-            setPadding(48, 24, 48, 24)
-            val params = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = Gravity.CENTER
-            }
-            layoutParams = params
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-        pickView.addView(guideText)
+        topContainer.addView(guideText)
+
+        val cancelBtn = TextView(this).apply {
+            text = "  ✕ 取消"
+            setTextColor(Color.parseColor("#FF5252"))
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setOnClickListener {
+                vibrate(20)
+                try { wm.removeView(pickView) } catch (_: Exception) {}
+                val bringFrontIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                startActivity(bringFrontIntent)
+            }
+        }
+        topContainer.addView(cancelBtn)
+
+        val topLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            topMargin = dpToPx(48)
+        }
+        pickView.addView(topContainer, topLp)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -769,22 +967,102 @@ class MainActivity : AppCompatActivity() {
             PixelFormat.TRANSLUCENT
         )
 
-        pickView.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_DOWN) {
-                val x = event.rawX
-                val y = event.rawY
-                vibrate(40)
-                try {
-                    wm.removeView(pickView)
-                } catch (_: Exception) {}
+        var currentDotView: View? = null
+        val size = dpToPx(32)
 
-                // 點選完成後，將 App 主介面重新喚回前台
-                val bringFrontIntent = Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        fun renderDotAtRawScreen(rawX: Float, rawY: Float, isNew: Boolean = false) {
+            val loc = IntArray(2)
+            pickView.getLocationOnScreen(loc)
+            val targetX = (rawX - loc[0]) - size / 2f
+            val targetY = (rawY - loc[1]) - size / 2f
+
+            if (currentDotView == null) {
+                val dot = TextView(this).apply {
+                    text = "⊕"
+                    textSize = 18f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (isNew) Color.argb(230, 233, 30, 99) else Color.argb(200, 220, 50, 50))
+                        setStroke(dpToPx(2), Color.WHITE)
+                    }
                 }
-                startActivity(bringFrontIntent)
+                val dotLp = FrameLayout.LayoutParams(size, size).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    leftMargin = 0
+                    topMargin = 0
+                }
+                dot.layoutParams = dotLp
+                dot.translationX = targetX
+                dot.translationY = targetY
+                pickView.addView(dot)
+                currentDotView = dot
+            } else {
+                currentDotView?.let { dot ->
+                    dot.translationX = targetX
+                    dot.translationY = targetY
+                    if (isNew) {
+                        dot.background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.argb(230, 233, 30, 99))
+                            setStroke(dpToPx(2), Color.YELLOW)
+                        }
+                    }
+                }
+            }
+        }
 
-                onPicked(x, y)
+        // 🌟 視窗完成載入 50ms 後，將目前原本設定的座標精準繪製為小紅圈 ⊕
+        if (currentX != null && currentY != null && currentX > 0f && currentY > 0f) {
+            pickView.postDelayed({
+                renderDotAtRawScreen(currentX, currentY, false)
+            }, 50L)
+        }
+
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var isProcessingTouch = false
+
+        pickView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN && !isProcessingTouch) {
+                isProcessingTouch = true
+                val rawX = event.rawX
+                val rawY = event.rawY
+                vibrate(40)
+
+                // 立即將 ⊕ 紅圈精準更新移至手指點擊位置 (無 Y 軸偏移)
+                renderDotAtRawScreen(rawX, rawY, isNew = true)
+
+                fun finishAndReturn(colorHex: String?) {
+                    mainHandler.postDelayed({
+                        try {
+                            wm.removeView(pickView)
+                        } catch (_: Exception) {}
+
+                        // 點選與取色完成後，將 App 主介面重新喚回前台
+                        val bringFrontIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        }
+                        startActivity(bringFrontIntent)
+
+                        onPicked(rawX, rawY, colorHex)
+                    }, 100L)
+                }
+
+                if (isColorPick) {
+                    // 🌟 關鍵修復：在 App 還在背景、全螢幕僅有透明點選層與底下遊戲畫面時，立即進行截圖取色！
+                    val service = ClickAccessibilityServiceManager.instance
+                    if (service != null) {
+                        service.capturePixelColorPublic(rawX, rawY) { hex ->
+                            finishAndReturn(hex)
+                        }
+                    } else {
+                        finishAndReturn(null)
+                    }
+                } else {
+                    finishAndReturn(null)
+                }
             }
             true
         }
@@ -847,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
         val rbModeText = dialogView.findViewById<RadioButton>(R.id.rbModeText)
         val rbModeColorMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorMatch)
         val rbModeColorNotMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorNotMatch)
+        val rbModeViewId = dialogView.findViewById<RadioButton>(R.id.rbModeViewId)
 
         val layoutTextConditionSettings = dialogView.findViewById<View>(R.id.layoutTextConditionSettings)
         val layoutColorSettings = dialogView.findViewById<View>(R.id.layoutColorSettings)
@@ -910,6 +1189,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 layoutTextConditionSettings.visibility = View.VISIBLE
                 layoutColorSettings.visibility = View.GONE
+                layoutStartPoint.visibility = View.GONE
             }
         }
 
@@ -1044,6 +1324,7 @@ class MainActivity : AppCompatActivity() {
                 val selectedCondMode = when (rgConditionMode.checkedRadioButtonId) {
                     R.id.rbModeColorMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_MATCH
                     R.id.rbModeColorNotMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH
+                    R.id.rbModeViewId -> com.clickassistant.model.ConditionMatchMode.VIEW_ID_MATCH
                     else -> com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS
                 }
 
@@ -1062,6 +1343,8 @@ class MainActivity : AppCompatActivity() {
 
                 val updatedAction = ScriptAction(
                     type = selectedType,
+                    screenWidth = action.screenWidth,
+                    screenHeight = action.screenHeight,
                     x1 = x1Val,
                     y1 = y1Val,
                     x2 = x2Val,
@@ -1097,7 +1380,9 @@ class MainActivity : AppCompatActivity() {
 
         btnPickStart.setOnClickListener {
             alertDialog.hide()
-            startCoordinatePicker { x, y ->
+            val curX = parseCoordinateString(etX1.text.toString())
+            val curY = parseCoordinateString(etY1.text.toString())
+            startCoordinatePicker(curX, curY) { x, y, _ ->
                 etX1.setText(x.toInt().toString())
                 etY1.setText(y.toInt().toString())
                 alertDialog.show()
@@ -1106,18 +1391,24 @@ class MainActivity : AppCompatActivity() {
 
         btnPickColor.setOnClickListener {
             alertDialog.hide()
-            startCoordinatePicker { x, y ->
+            val curX = parseCoordinateString(etX1.text.toString())
+            val curY = parseCoordinateString(etY1.text.toString())
+            startCoordinatePicker(curX, curY, isColorPick = true) { x, y, hex ->
                 etX1.setText(x.toInt().toString())
                 etY1.setText(y.toInt().toString())
-                etTargetColor.setText("#FF0000") // Default fill hex color
+                if (hex != null) {
+                    etTargetColor.setText(hex)
+                }
                 alertDialog.show()
-                Toast.makeText(this, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})${if (hex != null) " 顏色: $hex" else "（像素顏色需 Android 11+ 才可取樣）"}", Toast.LENGTH_SHORT).show()
             }
         }
 
         btnPickEnd.setOnClickListener {
             alertDialog.hide()
-            startCoordinatePicker { x, y ->
+            val curX = parseCoordinateString(etX2.text.toString())
+            val curY = parseCoordinateString(etY2.text.toString())
+            startCoordinatePicker(curX, curY) { x, y, _ ->
                 etX2.setText(x.toInt().toString())
                 etY2.setText(y.toInt().toString())
                 alertDialog.show()
@@ -1156,6 +1447,7 @@ class MainActivity : AppCompatActivity() {
         val rbModeText = dialogView.findViewById<RadioButton>(R.id.rbModeText)
         val rbModeColorMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorMatch)
         val rbModeColorNotMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorNotMatch)
+        val rbModeViewId = dialogView.findViewById<RadioButton>(R.id.rbModeViewId)
 
         val layoutTextConditionSettings = dialogView.findViewById<View>(R.id.layoutTextConditionSettings)
         val layoutColorSettings = dialogView.findViewById<View>(R.id.layoutColorSettings)
@@ -1207,6 +1499,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 layoutTextConditionSettings.visibility = View.VISIBLE
                 layoutColorSettings.visibility = View.GONE
+                layoutStartPoint.visibility = View.GONE
             }
         }
 
@@ -1300,6 +1593,7 @@ class MainActivity : AppCompatActivity() {
                 val selectedCondMode = when (rgConditionMode.checkedRadioButtonId) {
                     R.id.rbModeColorMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_MATCH
                     R.id.rbModeColorNotMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH
+                    R.id.rbModeViewId -> com.clickassistant.model.ConditionMatchMode.VIEW_ID_MATCH
                     else -> com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS
                 }
 
@@ -1316,8 +1610,18 @@ class MainActivity : AppCompatActivity() {
                     else -> com.clickassistant.model.MatchResultAction.CONTINUE
                 }
 
+                val dm = resources.displayMetrics
+                val actionTypeLabel = when (selectedType) {
+                    ScriptAction.ActionType.CLICK -> "點擊"
+                    ScriptAction.ActionType.SWIPE -> "滑動"
+                    ScriptAction.ActionType.WAIT -> "等待"
+                    ScriptAction.ActionType.CONDITION -> "條件判斷"
+                }
+                val autoRemark = remark.ifBlank { "手動新增${actionTypeLabel} #${FloatingControlService.currentActions.size + 1} (${dm.widthPixels}x${dm.heightPixels})" }
                 val newAction = ScriptAction(
                     type = selectedType,
+                    screenWidth = dm.widthPixels,
+                    screenHeight = dm.heightPixels,
                     x1 = x1Val,
                     y1 = y1Val,
                     x2 = x2Val,
@@ -1328,7 +1632,7 @@ class MainActivity : AppCompatActivity() {
                     y2Expr = y2Expr,
                     duration = duration,
                     delayAfter = delayAfter,
-                    remark = remark,
+                    remark = autoRemark,
                     runCondition = selectedRunCondition,
                     repeatCount = repeatCount,
                     conditionMode = selectedCondMode,
@@ -1353,7 +1657,9 @@ class MainActivity : AppCompatActivity() {
 
         btnPickStart.setOnClickListener {
             alertDialog.hide()
-            startCoordinatePicker { x, y ->
+            val curX = parseCoordinateString(etX1.text.toString())
+            val curY = parseCoordinateString(etY1.text.toString())
+            startCoordinatePicker(curX, curY) { x, y, _ ->
                 etX1.setText(x.toInt().toString())
                 etY1.setText(y.toInt().toString())
                 alertDialog.show()
@@ -1362,18 +1668,24 @@ class MainActivity : AppCompatActivity() {
 
         btnPickColor.setOnClickListener {
             alertDialog.hide()
-            startCoordinatePicker { x, y ->
+            val curX = parseCoordinateString(etX1.text.toString())
+            val curY = parseCoordinateString(etY1.text.toString())
+            startCoordinatePicker(curX, curY, isColorPick = true) { x, y, hex ->
                 etX1.setText(x.toInt().toString())
                 etY1.setText(y.toInt().toString())
-                etTargetColor.setText("#FF0000") // Default fill hex color
+                if (hex != null) {
+                    etTargetColor.setText(hex)
+                }
                 alertDialog.show()
-                Toast.makeText(this, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "🎯 已成功選取座標 (${x.toInt()}, ${y.toInt()})${if (hex != null) " 顏色: $hex" else "（像素顏色需 Android 11+ 才可取樣）"}", Toast.LENGTH_SHORT).show()
             }
         }
 
         btnPickEnd.setOnClickListener {
             alertDialog.hide()
-            startCoordinatePicker { x, y ->
+            val curX = parseCoordinateString(etX2.text.toString())
+            val curY = parseCoordinateString(etY2.text.toString())
+            startCoordinatePicker(curX, curY) { x, y, _ ->
                 etX2.setText(x.toInt().toString())
                 etY2.setText(y.toInt().toString())
                 alertDialog.show()

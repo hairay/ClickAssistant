@@ -108,6 +108,14 @@
                     android:textColor="@color/black"
                     android:textSize="13sp"
                     android:text="🎨 螢幕像素顏色不匹配 (遊戲特別推薦)"/>
+
+                <RadioButton
+                    android:id="@+id/rbModeViewId"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/black"
+                    android:textSize="13sp"
+                    android:text="🆔 元件 ID 匹配 (一般 App 適用)"/>
             </RadioGroup>
 
             <!-- 一般 App 文字比對輸入框 -->

@@ -18,8 +18,7 @@ class ScriptRepository(private val context: Context) {
         return try {
             prefs.edit()
                 .putString(keyOf(config.name), config.toJson().toString(2))
-                .apply()
-            true
+                .commit()
         } catch (e: Exception) {
             false
         }

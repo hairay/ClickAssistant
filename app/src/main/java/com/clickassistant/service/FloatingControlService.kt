@@ -81,7 +81,11 @@ class FloatingControlService : Service() {
             configAntiDetection = it.getBooleanExtra("antiDetection", false)
         }
         applyConfig()
-        startForeground(NOTIFICATION_ID, createNotification())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, createNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, createNotification())
+        }
         showPanel()
         return START_REDELIVER_INTENT
     }
@@ -485,13 +489,20 @@ class FloatingControlService : Service() {
                     val dy = touchEndY - touchStartY
                     val dist = kotlin.math.sqrt(dx * dx + dy * dy)
 
-                    val delayAfter = kotlin.math.max(touchStartTime - lastRecordedTime, 200L)
+                    // 🌟 關鍵修復：依據使用者實際操作時間，將自上一個動作結束後到本次點擊開始的操作間隔時間 (Elapsed Wait Time)，精準寫入【上一個動作】的 delayAfter！
+                    if (currentActions.isNotEmpty()) {
+                        val lastIdx = currentActions.size - 1
+                        val lastAction = currentActions[lastIdx]
+                        val diff = kotlin.math.max(touchStartTime - lastRecordedTime, 100L)
+                        currentActions[lastIdx] = lastAction.copy(delayAfter = diff)
+                    }
+
+                    // 記錄本次動作結束時間，作為下一個動作計算間隔的基準點
                     lastRecordedTime = touchEndTime
 
                     val (screenW, screenH) = getScreenDimensions()
-                    val activeDuration: Long
-                    if (dist < 25f) {
-                        activeDuration = 120L
+                    val isClick = dist < 25f
+                    if (isClick) {
                         val action = ScriptAction(
                             type = ScriptAction.ActionType.CLICK,
                             screenWidth = screenW,
@@ -500,14 +511,12 @@ class FloatingControlService : Service() {
                             y1 = touchStartY,
                             x1Expr = touchStartX.toInt().toString(),
                             y1Expr = touchStartY.toInt().toString(),
-                            delayAfter = delayAfter,
+                            delayAfter = 500L, // 預設 500ms（後續若錄製下一個動作，會自動更新為真實操作間隔時間）
                             remark = "智慧錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
                         )
                         currentActions.add(action)
                         vibrate(40)
-                        showTouchRipple(touchStartX, touchStartY)
                     } else {
-                        activeDuration = duration + 50L
                         val action = ScriptAction(
                             type = ScriptAction.ActionType.SWIPE,
                             screenWidth = screenW,
@@ -521,40 +530,60 @@ class FloatingControlService : Service() {
                             x2Expr = touchEndX.toInt().toString(),
                             y2Expr = touchEndY.toInt().toString(),
                             duration = duration,
-                            delayAfter = delayAfter,
+                            delayAfter = 500L, // 預設 500ms（後續若錄製下一個動作，會自動更新為真實操作間隔時間）
                             remark = "智慧錄製滑動 #${currentActions.size + 1} (${screenW}x${screenH})"
                         )
                         currentActions.add(action)
                         vibrate(60)
-                        showTouchRipple(touchStartX, touchStartY, isSwipe = true, endX = touchEndX, endY = touchEndY)
                     }
 
                     updateCountDisplay()
                     MainActivity.instance?.refreshActionList()
 
-                    // 關鍵修復 2：先將捕捉層設為 FLAG_NOT_TOUCHABLE，讓 WindowManagerService 完成視窗狀態更新
-                    try {
-                        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        wm.updateViewLayout(view, lp)
-                    } catch (_: Exception) {}
+                    // 🌟 關鍵修復：手勢重播前將全螢幕錄製捕捉層從 WindowManager 完全移除 (removeView)，消除所有遮擋視窗，確保手勢 100% 傳遞至底層遊戲/App
+                    val currentView = smartCaptureView
+                    if (currentView != null) {
+                        try { wm.removeView(currentView) } catch (_: Exception) {}
+                        smartCaptureView = null
+                    }
 
-                    // 延遲 50ms 再發送 dispatchGesture，確保 WMS 已完成 IPC 視窗狀態更新，讓模擬手勢 100% 直達底層 App
-                    mainHandler.postDelayed({
-                        if (dist < 25f) {
-                            getClickService()?.performClickGesturePublic(touchStartX, touchStartY)
-                        } else {
-                            getClickService()?.performSwipeGesturePublic(touchStartX, touchStartY, touchEndX, touchEndY, duration)
+                    var hasDone = false
+                    val onDone = {
+                        if (!hasDone) {
+                            hasDone = true
+                            mainHandler.post {
+                                // 手勢執行完成後：播放波紋動畫視覺回饋，並重新掛載錄製捕捉層
+                                if (isClick) {
+                                    showTouchRipple(touchStartX, touchStartY)
+                                } else {
+                                    showTouchRipple(touchStartX, touchStartY, isSwipe = true, endX = touchEndX, endY = touchEndY)
+                                }
+                                if (isRecording) {
+                                    showSmartCaptureOverlay()
+                                }
+                                isProcessingTouch = false
+                            }
                         }
-                    }, 50L)
+                    }
 
-                    // 待手勢完成後，還原捕捉層可觸控狀態，準備捕捉下一次點擊
+                    // 延遲 40ms 確保 WMS 完成視窗移除 (removeView) IPC 狀態更新
                     mainHandler.postDelayed({
-                        try {
-                            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                            wm.updateViewLayout(view, lp)
-                        } catch (_: Exception) {}
-                        isProcessingTouch = false
-                    }, 50L + activeDuration)
+                        val service = getClickService()
+                        if (service != null) {
+                            if (isClick) {
+                                service.performClickGesturePublic(touchStartX, touchStartY) { onDone() }
+                            } else {
+                                service.performSwipeGesturePublic(touchStartX, touchStartY, touchEndX, touchEndY, duration) { onDone() }
+                            }
+                        } else {
+                            onDone()
+                        }
+                    }, 40L)
+
+                    // 安全保底：若系統未回覆 callback，最大 400ms 後強制復原捕捉層狀態
+                    mainHandler.postDelayed({
+                        onDone()
+                    }, 400L + duration)
 
                     true
                 }
@@ -718,13 +747,18 @@ class FloatingControlService : Service() {
         val (screenW, screenH) = getScreenDimensions()
         currentActions.add(ScriptAction(
             type = ScriptAction.ActionType.CLICK,
+            screenWidth = screenW,
+            screenHeight = screenH,
             x1 = cx.toFloat(), y1 = cy.toFloat(),
+            x1Expr = cx.toString(),
+            y1Expr = cy.toString(),
             delayAfter = 0L,
             remark = "錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
         ))
         lastRecordedTime = now
         vibrate(30)
         showTouchRipple(cx.toFloat(), cy.toFloat())
+        getClickService()?.performClickGesturePublic(cx.toFloat(), cy.toFloat())
         updateCountDisplay()
         MainActivity.instance?.refreshActionList()
         // 短暫閃爍浮標
@@ -741,6 +775,12 @@ class FloatingControlService : Service() {
                     setStroke(dpToPx(2), Color.WHITE)
                 }
             }, 200)
+        }
+    }
+
+    fun hideRecordingDotPublic() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            hideRecordingDot()
         }
     }
 
@@ -775,8 +815,14 @@ class FloatingControlService : Service() {
             val (screenW, screenH) = getScreenDimensions()
             currentActions.add(ScriptAction(
                 type = ScriptAction.ActionType.SWIPE,
+                screenWidth = screenW,
+                screenHeight = screenH,
                 x1 = pendingDragX, y1 = pendingDragY,
                 x2 = ex, y2 = ey,
+                x1Expr = pendingDragX.toInt().toString(),
+                y1Expr = pendingDragY.toInt().toString(),
+                x2Expr = ex.toInt().toString(),
+                y2Expr = ey.toInt().toString(),
                 duration = 200L, delayAfter = 0L,
                 remark = "錄製滑動 #${currentActions.size + 1} (${screenW}x${screenH})"
             ))
@@ -802,7 +848,11 @@ class FloatingControlService : Service() {
             val (screenW, screenH) = getScreenDimensions()
             currentActions.add(ScriptAction(
                 type = ScriptAction.ActionType.CLICK,
+                screenWidth = screenW,
+                screenHeight = screenH,
                 x1 = cx, y1 = cy,
+                x1Expr = cx.toInt().toString(),
+                y1Expr = cy.toInt().toString(),
                 delayAfter = 0L,
                 remark = "錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
             ))
@@ -818,7 +868,11 @@ class FloatingControlService : Service() {
             val (screenW, screenH) = getScreenDimensions()
             currentActions.add(ScriptAction(
                 type = ScriptAction.ActionType.CLICK,
+                screenWidth = screenW,
+                screenHeight = screenH,
                 x1 = x, y1 = y,
+                x1Expr = x.toInt().toString(),
+                y1Expr = y.toInt().toString(),
                 delayAfter = 0L,
                 remark = "手動新增點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
             ))

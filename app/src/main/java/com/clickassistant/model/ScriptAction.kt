@@ -111,7 +111,8 @@ data class ScriptAction(
 
     companion object {
         fun fromJson(json: JSONObject): ScriptAction {
-            val type = ActionType.valueOf(json.getString("type"))
+            val typeStr = json.optString("type", "CLICK")
+            val type = try { ActionType.valueOf(typeStr) } catch (_: Exception) { ActionType.CLICK }
             val sw = json.optInt("screenWidth", 1080)
             val sh = json.optInt("screenHeight", 2400)
             val runCondStr = json.optString("runCondition", "EVERY_RUN")
@@ -138,7 +139,7 @@ data class ScriptAction(
             val y2Expr = json.optString("y2Expr", y2Val.toInt().toString())
 
             val rawRemark = json.optString("remark", "")
-            val finalRemark = if (rawRemark.isNotBlank() && !rawRemark.contains("x")) {
+            val finalRemark = if (rawRemark.isNotBlank() && !rawRemark.matches(Regex(".*\\(\\d+x\\d+\\).*"))) {
                 "$rawRemark (${sw}x${sh})"
             } else {
                 rawRemark

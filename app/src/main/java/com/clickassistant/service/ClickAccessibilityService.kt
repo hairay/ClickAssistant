@@ -250,7 +250,7 @@ class ClickAccessibilityService : AccessibilityService() {
                             val isLastActionOfLastLoop = (index == actions.size - 1) && isLastLoop && isLastRep
                             val waitMs = if (!isLastActionOfLastLoop) {
                                 if (index == actions.size - 1 && isLastRep) {
-                                    val base = max(action.delayAfter, if (loopIntervalMs > 0) loopIntervalMs else intervalMs)
+                                    val base = if (action.delayAfter > 0L) action.delayAfter else if (loopIntervalMs > 0) loopIntervalMs else intervalMs
                                     if (antiDetection) {
                                         val jitter = (base * 0.2).toLong()
                                         base + Random.nextLong(-jitter, jitter + 1)
@@ -258,7 +258,7 @@ class ClickAccessibilityService : AccessibilityService() {
                                         base
                                     }
                                 } else {
-                                    val base = max(action.delayAfter, intervalMs)
+                                    val base = if (action.delayAfter > 0L) action.delayAfter else intervalMs
                                     if (antiDetection) {
                                         val jitter = (base * 0.2).toLong()
                                         base + Random.nextLong(-jitter, jitter + 1)
@@ -425,11 +425,11 @@ class ClickAccessibilityService : AccessibilityService() {
      * 搜尋當前畫面的 AccessibilityNodeInfo 節點，查找符合的目標文字/描述/ID
      * 支援多視窗 (Dialog / Alert / Multi-window)、多欄位 (Text / Description / Hint / Tooltip) 與重試機制
      */
-    private fun findTargetNodeOnScreen(target: String, mode: ConditionMatchMode): PointF? {
+    private suspend fun findTargetNodeOnScreen(target: String, mode: ConditionMatchMode): PointF? {
         val cleanTarget = target.trim()
         if (cleanTarget.isEmpty()) return null
 
-        // 重試最多 3 次（間隔 150ms），因應彈窗或新頁面繪製時間差
+        // 重試最多 3 次（異步非阻塞間隔 150ms），因應彈窗或新頁面繪製時間差
         for (attempt in 0 until 3) {
             val roots = mutableListOf<AccessibilityNodeInfo>()
             try {
@@ -449,7 +449,7 @@ class ClickAccessibilityService : AccessibilityService() {
             }
 
             if (attempt < 2) {
-                try { Thread.sleep(150) } catch (_: Exception) {}
+                delay(150)
             }
         }
         return null
@@ -554,18 +554,50 @@ class ClickAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun performClickGesturePublic(x: Float, y: Float) {
-        performClickGesture(x, y)
+    /**
+     * 公開方法：擷取指定座標的螢幕像素顏色 (Hex)，供顏色選擇器使用
+     * @return 格式如 "#FF5722" 的 Hex 色碼；失敗或不可用時回傳 null
+     */
+    fun capturePixelColorPublic(x: Float, y: Float, onResult: (String?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            mainHandler.post {
+                showToast("⚠️ 像素顏色取樣僅支援 Android 11 (API 30) 以上")
+            }
+            onResult(null)
+            return
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val bitmap = captureScreenBitmapSync()
+                if (bitmap != null) {
+                    val pxX = x.toInt().coerceIn(0, bitmap.width - 1)
+                    val pxY = y.toInt().coerceIn(0, bitmap.height - 1)
+                    val pxColor = bitmap.getPixel(pxX, pxY)
+                    val hex = String.format("#%06X", 0xFFFFFF and pxColor)
+                    bitmap.recycle()
+                    withContext(Dispatchers.Main) { onResult(hex) }
+                } else {
+                    withContext(Dispatchers.Main) { onResult(null) }
+                }
+            } catch (e: Exception) {
+                Log.e("ClickAssistant", "capturePixelColorPublic 錯誤", e)
+                withContext(Dispatchers.Main) { onResult(null) }
+            }
+        }
     }
 
-    fun performSwipeGesturePublic(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
-        performSwipeGesture(x1, y1, x2, y2, duration)
+    fun performClickGesturePublic(x: Float, y: Float, onComplete: (() -> Unit)? = null) {
+        performClickGesture(x, y, false, onComplete)
+    }
+
+    fun performSwipeGesturePublic(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long, onComplete: (() -> Unit)? = null) {
+        performSwipeGesture(x1, y1, x2, y2, duration, false, onComplete)
     }
 
     /**
      * 點擊手勢 — 支援防封號擬人化隨機按壓時間
      */
-    private fun performClickGesture(x: Float, y: Float, antiDetection: Boolean = false) {
+    private fun performClickGesture(x: Float, y: Float, antiDetection: Boolean = false, onComplete: (() -> Unit)? = null) {
         try {
             val path = Path().apply {
                 moveTo(x, y)
@@ -579,20 +611,39 @@ class ClickAccessibilityService : AccessibilityService() {
                 .build()
 
             Log.d("ClickAssistant", "dispatchGesture click ($x, $y), pressDuration=${pressDuration}ms")
-            val result = dispatchGesture(gesture, null, mainHandler)
+            var isCallbackInvoked = false
+            val safeCallback = {
+                if (!isCallbackInvoked) {
+                    isCallbackInvoked = true
+                    onComplete?.invoke()
+                }
+            }
+
+            val result = dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    safeCallback()
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    Log.w("ClickAssistant", "performClickGesture 被取消")
+                    safeCallback()
+                }
+            }, mainHandler)
+
             if (!result) {
                 Log.w("ClickAssistant", "dispatchGesture 回傳 false")
                 showToast("手勢失敗 ($x, $y)")
+                safeCallback()
             }
         } catch (e: Exception) {
             Log.e("ClickAssistant", "performClickGesture 錯誤", e)
+            onComplete?.invoke()
         }
     }
 
     /**
      * 滑動手勢 — 支援防封號擬人化貝茲曲線 (Bezier Curved Swipe)
      */
-    private fun performSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long, antiDetection: Boolean = false) {
+    private fun performSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long, antiDetection: Boolean = false, onComplete: (() -> Unit)? = null) {
         try {
             val path = Path().apply {
                 moveTo(x1, y1)
@@ -619,12 +670,31 @@ class ClickAccessibilityService : AccessibilityService() {
                 .build()
 
             Log.d("ClickAssistant", "dispatchGesture swipe ($x1,$y1)->($x2,$y2), strokeDuration=${strokeDuration}ms")
-            val result = dispatchGesture(gesture, null, mainHandler)
+            var isCallbackInvoked = false
+            val safeCallback = {
+                if (!isCallbackInvoked) {
+                    isCallbackInvoked = true
+                    onComplete?.invoke()
+                }
+            }
+
+            val result = dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    safeCallback()
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    Log.w("ClickAssistant", "performSwipeGesture 被取消")
+                    safeCallback()
+                }
+            }, mainHandler)
+
             if (!result) {
                 Log.w("ClickAssistant", "dispatchGesture swipe 回傳 false")
+                safeCallback()
             }
         } catch (e: Exception) {
             Log.e("ClickAssistant", "performSwipeGesture 錯誤", e)
+            onComplete?.invoke()
         }
     }
 
@@ -645,6 +715,10 @@ class ClickAccessibilityService : AccessibilityService() {
         tolerance: Int
     ): Boolean = withContext(Dispatchers.Main) {
         try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                Log.w("ClickAssistant", "顏色比對不支援 Android 10 以下 (API < 30)")
+                return@withContext false
+            }
             val targetColorInt = try {
                 android.graphics.Color.parseColor(targetColorHex.ifBlank { "#FF0000" })
             } catch (_: Exception) {
@@ -657,20 +731,25 @@ class ClickAccessibilityService : AccessibilityService() {
 
             val bitmap = captureScreenBitmapSync() ?: return@withContext false
 
-            val pxX = x.toInt().coerceIn(0, bitmap.width - 1)
-            val pxY = y.toInt().coerceIn(0, bitmap.height - 1)
+            val isMatch = try {
+                val pxX = x.toInt().coerceIn(0, bitmap.width - 1)
+                val pxY = y.toInt().coerceIn(0, bitmap.height - 1)
 
-            val pxColor = bitmap.getPixel(pxX, pxY)
-            val r = android.graphics.Color.red(pxColor)
-            val g = android.graphics.Color.green(pxColor)
-            val b = android.graphics.Color.blue(pxColor)
+                val pxColor = bitmap.getPixel(pxX, pxY)
+                val r = android.graphics.Color.red(pxColor)
+                val g = android.graphics.Color.green(pxColor)
+                val b = android.graphics.Color.blue(pxColor)
 
-            val diffR = kotlin.math.abs(r - targetR)
-            val diffG = kotlin.math.abs(g - targetG)
-            val diffB = kotlin.math.abs(b - targetB)
+                val diffR = kotlin.math.abs(r - targetR)
+                val diffG = kotlin.math.abs(g - targetG)
+                val diffB = kotlin.math.abs(b - targetB)
 
-            val isMatch = diffR <= tolerance && diffG <= tolerance && diffB <= tolerance
-            Log.d("ClickAssistant", "像素色彩比對於 ($pxX, $pxY): 實際 RGB($r, $g, $b) vs 目標 RGB($targetR, $targetG, $targetB) -> 差異 R:$diffR, G:$diffG, B:$diffB (容差: $tolerance) -> 匹配: $isMatch")
+                val matchResult = diffR <= tolerance && diffG <= tolerance && diffB <= tolerance
+                Log.d("ClickAssistant", "像素色彩比對於 ($pxX, $pxY): 實際 RGB($r, $g, $b) vs 目標 RGB($targetR, $targetG, $targetB) -> 差異 R:$diffR, G:$diffG, B:$diffB (容差: $tolerance) -> 匹配: $matchResult")
+                matchResult
+            } finally {
+                bitmap.recycle()
+            }
             isMatch
         } catch (e: Exception) {
             Log.e("ClickAssistant", "checkPixelColorMatchOnScreen 錯誤", e)
@@ -703,6 +782,7 @@ class ClickAccessibilityService : AccessibilityService() {
                 continuation.resume(null)
             }
         } else {
+            Log.w("ClickAssistant", "captureScreenBitmapSync: API < 30，不支援截圖功能")
             continuation.resume(FloatingControlService.instance?.captureScreenBitmap())
         }
     }
