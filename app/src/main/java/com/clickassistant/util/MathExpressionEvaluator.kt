@@ -19,7 +19,7 @@ object MathExpressionEvaluator {
         if (cleanExpr.isEmpty()) return 0.0
 
         // 快速判斷純數字
-        cleanExpr.toDoubleOrNull()?.let { return it }
+        cleanExpr.toDoubleOrNull()?.let { return sanitize(it) }
 
         val variables = mapOf(
             "run" to currentRun.toDouble(),
@@ -33,9 +33,31 @@ object MathExpressionEvaluator {
         )
 
         return try {
-            Parser(cleanExpr, variables).parse()
+            sanitize(Parser(cleanExpr, variables).parse())
         } catch (_: Exception) {
             0.0
+        }
+    }
+
+    /**
+     * NaN / Infinity 防衛過濾：此類值（如 sqrt(-1)、10^400 溢出）傳入
+     * android.graphics.Path 會拋出 IllegalArgumentException 導致手勢引擎崩潰，統一歸零
+     */
+    private fun sanitize(value: Double): Double =
+        if (value.isNaN() || value.isInfinite()) 0.0 else value
+
+    /**
+     * 檢查表達式是否可正確解析（供編輯 UI 即時驗證，避免錯誤表達式在播放時靜默歸零）
+     */
+    fun isValid(expr: String): Boolean {
+        val cleanExpr = expr.trim()
+        if (cleanExpr.isEmpty()) return false
+        if (cleanExpr.toDoubleOrNull() != null) return true
+        return try {
+            Parser(cleanExpr, emptyMap()).parse()
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -115,13 +137,16 @@ object MathExpressionEvaluator {
                 if (eat('('.code)) {
                     val arg1 = parseExpression()
                     var arg2 = 0.0
+                    var hasArg2 = false
                     if (eat(','.code)) {
                         arg2 = parseExpression()
+                        hasArg2 = true
                     }
                     eat(')'.code)
                     x = when (name) {
-                        "min" -> min(arg1, arg2)
-                        "max" -> max(arg1, arg2)
+                        // 單引數時直接回傳原值，避免被預設第二引數 0.0 靜默影響（如 min(5) 誤算成 0）
+                        "min" -> if (hasArg2) min(arg1, arg2) else arg1
+                        "max" -> if (hasArg2) max(arg1, arg2) else arg1
                         "abs" -> abs(arg1)
                         "floor" -> floor(arg1)
                         "ceil" -> ceil(arg1)

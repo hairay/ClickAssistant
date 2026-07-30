@@ -446,6 +446,14 @@
                     android:text="📸 掃描當前畫面元素與 View ID"
                     android:layout_marginBottom="8dp" />
 
+                <Button
+                    android:id="@+id/btnShowLog"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="📋 查看播放執行記錄（除錯用）"
+                    android:layout_marginBottom="8dp" />
+
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvActions"
                     android:layout_width="match_parent"

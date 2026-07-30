@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 無障礙服務設定：不需要監聽特定事件，只需取得執行手勢能力 -->
+<!-- 無障礙服務設定：
+     - 事件僅監聽視窗狀態變更（追蹤前景 App 包名所需），避免 typeAllMask 高頻喚醒耗電
+     - 不需要觸控探索模式（Touch Exploration），僅需執行手勢與讀取視窗內容能力 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeAllMask"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagRequestTouchExplorationMode|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
-    android:description="@string/app_name"
+    android:description="@string/accessibility_service_description"
     android:notificationTimeout="100" />

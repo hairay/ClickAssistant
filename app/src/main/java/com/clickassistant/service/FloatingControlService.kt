@@ -31,7 +31,6 @@ class FloatingControlService : Service() {
     private var windowManager: WindowManager? = null
     private var floatingView: View? = null
     private var floatingParams: WindowManager.LayoutParams? = null
-    private var dotView: View? = null  // 錄製浮標（可獨立拖曳）
 
     // 狀態
     private var isRecording = false
@@ -51,10 +50,10 @@ class FloatingControlService : Service() {
 
     // 拖曳
     private var dragDx = 0; private var dragDy = 0
-    private var targetDragDx = 0f; private var targetDragDy = 0f
 
     // 按鈕
     private lateinit var btnPlay: ImageButton
+    private lateinit var btnPause: ImageButton
     private lateinit var btnStop: ImageButton
     private lateinit var btnRecord: ImageButton
     private lateinit var btnAdd: ImageButton
@@ -124,6 +123,7 @@ class FloatingControlService : Service() {
 
     private fun bindButtons(v: View) {
         btnPlay = v.findViewById(R.id.btnPlay)
+        btnPause = v.findViewById(R.id.btnPause)
         btnStop = v.findViewById(R.id.btnStop)
         btnRecord = v.findViewById(R.id.btnRecord)
         btnAdd = v.findViewById(R.id.btnAddClick)
@@ -136,6 +136,7 @@ class FloatingControlService : Service() {
 
     private fun setupListeners() {
         btnPlay.setOnClickListener { executeScript() }
+        btnPause.setOnClickListener { togglePause() }
         btnStop.setOnClickListener { stopExecution() }
         btnRecord.setOnClickListener { toggleRecording() }
         btnAdd.setOnClickListener { onAddClick() }
@@ -304,6 +305,7 @@ class FloatingControlService : Service() {
 
     private fun updatePanelAppearance() {
         val isPlaying = getClickService()?.isPlaying == true
+        val isPaused = getClickService()?.isPaused == true
 
         when {
             isRecording -> {
@@ -316,6 +318,7 @@ class FloatingControlService : Service() {
                 btnRecord.setImageResource(android.R.drawable.ic_media_pause)
 
                 btnPlay.visibility = View.GONE
+                btnPause.visibility = View.GONE
                 btnStop.visibility = View.GONE
                 btnAdd.visibility = View.GONE
                 btnClear.visibility = View.GONE
@@ -324,12 +327,26 @@ class FloatingControlService : Service() {
                 btnClose.visibility = View.GONE
             }
             isPlaying -> {
-                rootView?.background = GradientDrawable().apply {
-                    setColor(Color.argb(200, 40, 140, 40))
-                    setStroke(2, Color.argb(180, 100, 255, 100))
-                    cornerRadius = 16f
+                rootView?.background = if (isPaused) {
+                    GradientDrawable().apply {
+                        setColor(Color.argb(200, 230, 140, 30)) // 暫停中：橙色
+                        setStroke(2, Color.argb(180, 255, 220, 120))
+                        cornerRadius = 16f
+                    }
+                } else {
+                    GradientDrawable().apply {
+                        setColor(Color.argb(200, 40, 140, 40))
+                        setStroke(2, Color.argb(180, 100, 255, 100))
+                        cornerRadius = 16f
+                    }
                 }
                 btnStop.visibility = View.VISIBLE
+                btnPause.visibility = View.VISIBLE
+                // 暫停中顯示播放圖示（提示可恢復），播放中顯示暫停圖示
+                btnPause.setImageResource(
+                    if (isPaused) android.R.drawable.ic_media_play
+                    else android.R.drawable.ic_media_pause
+                )
 
                 btnPlay.visibility = View.GONE
                 btnRecord.visibility = View.GONE
@@ -354,9 +371,26 @@ class FloatingControlService : Service() {
                 btnReturnApp.visibility = View.VISIBLE
                 btnClose.visibility = View.VISIBLE
 
+                btnPause.visibility = View.GONE
                 btnStop.visibility = View.GONE
             }
         }
+    }
+
+    /** 暫停 / 恢復播放 */
+    private fun togglePause() {
+        val service = getClickService() ?: return
+        if (!service.isPlaying) return
+        if (service.isPaused) {
+            service.resumePlayback()
+            vibrate(30)
+            android.widget.Toast.makeText(this, "▶ 已恢復播放", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            service.pausePlayback()
+            vibrate(50)
+            android.widget.Toast.makeText(this, "⏸ 已暫停播放", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        updatePanelAppearance()
     }
 
     // ================================================================
@@ -388,6 +422,9 @@ class FloatingControlService : Service() {
             isRecording = true
             isRecordingDrag = false
             currentActions.clear()
+
+            // 🌟 重新錄製時重設腳本名稱，避免新錄製內容覆蓋先前載入的具名腳本
+            MainActivity.instance?.resetScriptNameUI()
 
             // 🌟 錄製時自動將迴圈次數改成 1，方便播放驗證
             configLoopCount = 1
@@ -467,8 +504,8 @@ class FloatingControlService : Service() {
         view.setOnTouchListener { _, e ->
             if (!isRecording || isProcessingTouch) return@setOnTouchListener false
 
-            // 關鍵修復 1：若點擊點在懸浮控制欄或浮標上，不進行錄製攔截，讓控制欄按鈕能正常接收點擊（解決無法結束錄製的問題）
-            if (isPointOnView(floatingView, e.rawX, e.rawY) || isPointOnView(dotView, e.rawX, e.rawY)) {
+            // 關鍵修復 1：若點擊點在懸浮控制欄上，不進行錄製攔截，讓控制欄按鈕能正常接收點擊（解決無法結束錄製的問題）
+            if (isPointOnView(floatingView, e.rawX, e.rawY)) {
                 return@setOnTouchListener false
             }
 
@@ -665,132 +702,6 @@ class FloatingControlService : Service() {
         } catch (_: Exception) {}
     }
 
-    // ================================================================
-    //  錄製浮標 — 可獨立拖曳，點擊記錄位置，不擋底層觸控
-    // ================================================================
-
-    private fun showRecordingDot() {
-        if (dotView != null) return
-        val wm = windowManager ?: return
-        val size = dpToPx(28)
-        val dot = android.widget.TextView(this).apply {
-            text = "\u2295" // ⊕ 符號
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(180, 220, 50, 50))
-                setStroke(dpToPx(2), Color.WHITE)
-            }
-        }
-        dot.setOnTouchListener { _, e -> handleTargetTouch(e) }
-        val lp = WindowManager.LayoutParams(
-            size, size,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = dpToPx(200); lp.y = dpToPx(400)
-        try { wm.addView(dot, lp); dotView = dot } catch (_: Exception) {}
-    }
-
-    private fun handleTargetTouch(e: MotionEvent): Boolean {
-        val dot = dotView ?: return false
-        val wm = windowManager ?: return false
-        when (e.action) {
-            MotionEvent.ACTION_DOWN -> {
-                targetDragDx = e.rawX
-                targetDragDy = e.rawY
-                dot.setTag(R.id.btnPlay, Pair(e.rawX, e.rawY))
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val lp = dot.layoutParams as? WindowManager.LayoutParams ?: return false
-                lp.x += (e.rawX - targetDragDx).toInt()
-                lp.y += (e.rawY - targetDragDy).toInt()
-                targetDragDx = e.rawX
-                targetDragDy = e.rawY
-                try { wm.updateViewLayout(dot, lp) } catch (_: Exception) {}
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                // 滑動錄製中不記錄點擊（⊕ 按鈕負責完成滑動）
-                if (isRecordingDrag) { dot.setTag(R.id.btnPlay, null); return true }
-                val down = dot.getTag(R.id.btnPlay) as? Pair<*, *> ?: return true
-                dot.setTag(R.id.btnPlay, null)
-                val dx = Math.abs(e.rawX - (down.first as Float))
-                val dy = Math.abs(e.rawY - (down.second as Float))
-                if (dx < 8f && dy < 8f) {
-                    recordClickAt(e.rawX.toInt(), e.rawY.toInt())
-                }
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun recordClickAt(cx: Int, cy: Int) {
-        val now = System.currentTimeMillis()
-        if (currentActions.isNotEmpty()) {
-            val diff = now - lastRecordedTime
-            if (diff > 50) {
-                val last = currentActions.last()
-                currentActions[currentActions.size - 1] = last.copy(delayAfter = diff)
-            }
-        }
-        val (screenW, screenH) = getScreenDimensions()
-        currentActions.add(ScriptAction(
-            type = ScriptAction.ActionType.CLICK,
-            screenWidth = screenW,
-            screenHeight = screenH,
-            x1 = cx.toFloat(), y1 = cy.toFloat(),
-            x1Expr = cx.toString(),
-            y1Expr = cy.toString(),
-            delayAfter = 0L,
-            remark = "錄製點擊 #${currentActions.size + 1} (${screenW}x${screenH})"
-        ))
-        lastRecordedTime = now
-        vibrate(30)
-        showTouchRipple(cx.toFloat(), cy.toFloat())
-        getClickService()?.performClickGesturePublic(cx.toFloat(), cy.toFloat())
-        updateCountDisplay()
-        MainActivity.instance?.refreshActionList()
-        // 短暫閃爍浮標
-        dotView?.let { dot ->
-            dot.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(180, 76, 175, 80))
-                setStroke(dpToPx(2), Color.WHITE)
-            }
-            dot.postDelayed({
-                dot.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.argb(180, 220, 50, 50))
-                    setStroke(dpToPx(2), Color.WHITE)
-                }
-            }, 200)
-        }
-    }
-
-    fun hideRecordingDotPublic() {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            hideRecordingDot()
-        }
-    }
-
-    private fun hideRecordingDot() {
-        dotView?.let {
-            try { windowManager?.removeView(it) } catch (_: Exception) {}
-            dotView = null
-        }
-    }
-
     private fun dpToPx(dp: Int): Int {
         return (dp * resources.displayMetrics.density).toInt()
     }
@@ -900,16 +811,8 @@ class FloatingControlService : Service() {
         tvCount.text = "↕"
     }
 
-    /** 取得浮標中心座標（螢幕絕對像素） */
+    /** 取得目標中心座標（螢幕絕對像素）：以懸浮工具列位置為基準 */
     private fun getTargetCenter(): Pair<Float, Float> {
-        val dot = dotView
-        if (dot != null) {
-            val loc = IntArray(2)
-            dot.getLocationOnScreen(loc)
-            val half = dpToPx(14)
-            return Pair((loc[0] + half).toFloat(), (loc[1] + half).toFloat())
-        }
-        // 備用：用工具列位置
         val p = floatingParams
         return if (p != null) Pair(p.x + 28f, p.y + 28f) else Pair(540f, 960f)
     }
@@ -959,11 +862,12 @@ class FloatingControlService : Service() {
         if (service != null) return service
 
         // 🌟 無障礙服務斷線自動檢測與引導修復
+        // 注意：App 無法程式化觸發服務 bind，只能誠實提示使用者等待系統連線或手動重新開關
         if (isAccessibilityPermissionEnabled()) {
             android.widget.Toast.makeText(
                 this,
-                "⏳ 正在嘗試連結無障礙服務，請稍候...",
-                android.widget.Toast.LENGTH_SHORT
+                "⏳ 服務已授權但尚未連線，請稍候系統自動連線；若持續失敗請到無障礙設定重新開關一次",
+                android.widget.Toast.LENGTH_LONG
             ).show()
             MainActivity.instance?.updateServiceStatusPublic()
         } else {
@@ -1007,15 +911,13 @@ class FloatingControlService : Service() {
 
     private fun getClickService() = ClickAccessibilityServiceManager.instance
 
-    fun captureScreenBitmap(): android.graphics.Bitmap? = null
-
     // ================================================================
     //  生命週期
     // ================================================================
 
     override fun onDestroy() {
         dismissScreenInspector()
-        hideRecordingDot()
+        hideSmartCaptureOverlay()
         floatingView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         floatingView = null; isShowing = false
         getClickService()?.stopPlayback()
@@ -1071,5 +973,6 @@ class FloatingControlService : Service() {
 }
 
 object ClickAccessibilityServiceManager {
+    @Volatile
     var instance: ClickAccessibilityService? = null
 }

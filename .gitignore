@@ -12,3 +12,4 @@ app/build/
 local.properties
 *.jks
 *.keystore
+ClickAssistant_Source*.zip

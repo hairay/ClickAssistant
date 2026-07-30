@@ -9,12 +9,10 @@
     <!-- 前景服務（Android 9+ 建議） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- 對外儲存空間讀寫（腳本匯出） -->
+    <!-- 對外儲存空間寫入（僅 API ≤ 28 腳本匯出至 Downloads 需要；讀取走 SAF 不需權限） -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"
         tools:ignore="ScopedStorage" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
 
     <application
         android:allowBackup="true"

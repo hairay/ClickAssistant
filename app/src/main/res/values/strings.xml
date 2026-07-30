@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">點擊助手</string>
+    <string name="accessibility_service_description">點擊助手使用無障礙服務在螢幕上執行自動點擊與滑動手勢，並讀取畫面元素以提供條件判斷功能。所有腳本僅儲存於本機，不會蒐集或上傳任何資料。</string>
 
     <!-- 主畫面 -->
     <string name="service_status">輔助服務狀態</string>

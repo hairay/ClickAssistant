@@ -50,14 +50,17 @@ Android 免 Root 連點工具 — 基於無障礙服務 (AccessibilityService) �
 ```
 
 #### 🔒 編譯已簽名正式版 (Release)
-專案內建 `release.jks` 金鑰，並已於 [build.gradle.kts](file:///E:/Hairay/android/ClickAssistant/app/build.gradle.kts) 中配置完成。
+專案內建 `release.jks` 金鑰（別名 `clickkey`），簽章設定已於 [build.gradle.kts](file:///E:/Hairay/android/ClickAssistant/app/build.gradle.kts) 中配置完成。
 若要編譯已簽名的 Release APK，請在根目錄執行：
 ```powershell
 .\gradlew.bat assembleRelease
 ```
-*   **金鑰庫密碼**：`clickassistant`
-*   **別名 (Alias)**：`clickkey`
-*   **密碼**：`clickassistant`
+
+> ⚠️ **金鑰庫／金鑰密碼不寫入專案檔**，請於 `local.properties`（已 gitignore）設定下列兩個鍵，或透過同名環境變數提供：
+> ```properties
+> CLICKASSISTANT_STORE_PASSWORD=<您的金鑰庫密碼>
+> CLICKASSISTANT_KEY_PASSWORD=<您的金鑰密碼>
+> ```
 
 ---
 

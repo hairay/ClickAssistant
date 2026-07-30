@@ -16,20 +16,31 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="12dp"
+        android:padding="10dp"
         android:gravity="center_vertical">
+
+        <!-- 拖曳排序圖示 -->
+        <ImageView
+            android:id="@+id/ivDragHandle"
+            android:layout_width="20dp"
+            android:layout_height="32dp"
+            android:src="@android:drawable/ic_menu_sort_by_size"
+            app:tint="#94A3B8"
+            android:paddingHorizontal="2dp"
+            android:contentDescription="拖曳排序"
+            android:layout_marginEnd="6dp"/>
 
         <!-- 步數序號 -->
         <TextView
             android:id="@+id/tvStepNumber"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:background="@drawable/circle_bg"
             android:textColor="@color/white"
             android:text="1"
             android:textStyle="bold"
             android:gravity="center"
-            android:layout_marginEnd="12dp"/>
+            android:layout_marginEnd="10dp"/>
 
         <!-- 動作詳細資訊 -->
         <LinearLayout
@@ -66,14 +77,52 @@
                 android:layout_marginTop="2dp"/>
         </LinearLayout>
 
-        <!-- 刪除按鈕 -->
-        <ImageButton
-            android:id="@+id/btnDeleteAction"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_delete"
-            app:tint="@color/red"
-            android:contentDescription="刪除動作"/>
+        <!-- 操作按鈕群組 (落點預覽 / 上移 / 下移 / 刪除) -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <!-- 落點預覽按鈕 -->
+            <ImageButton
+                android:id="@+id/btnLocateAction"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_menu_mylocation"
+                app:tint="#059669"
+                android:contentDescription="預覽落點"/>
+
+            <!-- 上移按鈕 -->
+            <ImageButton
+                android:id="@+id/btnMoveUp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/arrow_up_float"
+                app:tint="#2563EB"
+                android:contentDescription="上移動作"/>
+
+            <!-- 下移按鈕 -->
+            <ImageButton
+                android:id="@+id/btnMoveDown"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/arrow_down_float"
+                app:tint="#2563EB"
+                android:contentDescription="下移動作"/>
+
+            <!-- 刪除按鈕 -->
+            <ImageButton
+                android:id="@+id/btnDeleteAction"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_menu_delete"
+                app:tint="@color/red"
+                android:contentDescription="刪除動作"/>
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

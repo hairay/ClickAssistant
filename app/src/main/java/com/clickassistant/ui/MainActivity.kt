@@ -24,8 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.google.android.material.switchmaterial.SwitchMaterial
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -35,6 +33,7 @@ import android.view.Gravity
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -60,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvActionCount: TextView
     private lateinit var btnAddAction: Button
     private lateinit var btnInspectScreen: Button
+    private lateinit var btnShowLog: Button
     private lateinit var rvActions: RecyclerView
     private lateinit var actionAdapter: ScriptActionAdapter
 
@@ -95,7 +95,43 @@ class MainActivity : AppCompatActivity() {
         repository = ScriptRepository(this)
         initViews()
         setupListeners()
+        applyAppDefaultsFromAssets()
         autoLoadDefaultScript()
+    }
+
+    /**
+     * 從 assets/settings.json 讀取 App 預設值（間隔、迴圈次數、反偵測等），
+     * 並於首次啟動（腳本庫為空）時依 defaultScript 建立預設腳本。
+     * 檔案缺失或格式錯誤時靜默略過，維持內建預設值。
+     */
+    private fun applyAppDefaultsFromAssets() {
+        try {
+            val jsonStr = assets.open("settings.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = org.json.JSONObject(jsonStr)
+
+            root.optJSONObject("defaultSettings")?.let { ds ->
+                etInterval.setText(ds.optLong("intervalMs", 500L).toString())
+                etLoopCount.setText(ds.optInt("loopCount", 1).toString())
+                etLoopInterval.setText(ds.optLong("loopIntervalMs", 0L).toString())
+                etRandomOffset.setText(ds.optInt("randomOffset", 0).toString())
+                switchAntiDetection.isChecked = ds.optBoolean("antiDetection", false)
+            }
+
+            // 首次啟動且腳本庫為空時，以 defaultScript 建立預設腳本
+            if (repository.listNames().isEmpty()) {
+                root.optJSONObject("defaultScript")?.optJSONArray("actions")?.let { actionsArray ->
+                    val config = ScriptConfig(
+                        name = root.optJSONObject("defaultScript")?.optString("name", "default") ?: "default",
+                        actions = ScriptAction.listFromJson(actionsArray),
+                        intervalMs = etInterval.text.toString().toLongOrNull() ?: 500L,
+                        loopCount = etLoopCount.text.toString().toIntOrNull() ?: 1
+                    )
+                    repository.save(config)
+                }
+            }
+        } catch (_: Exception) {
+            // 維持內建預設值，不影響啟動
+        }
     }
 
     private fun autoLoadDefaultScript() {
@@ -149,14 +185,19 @@ class MainActivity : AppCompatActivity() {
         tvActionCount = findViewById(R.id.tvActionCount)
         btnAddAction = findViewById(R.id.btnAddAction)
         btnInspectScreen = findViewById(R.id.btnInspectScreen)
+        btnShowLog = findViewById(R.id.btnShowLog)
         rvActions = findViewById(R.id.rvActions)
         actionAdapter = ScriptActionAdapter(
             FloatingControlService.currentActions.toList(),
             onItemClick = { position -> editAction(position) },
-            onDeleteClick = { position -> deleteAction(position) }
+            onDeleteClick = { position -> deleteAction(position) },
+            onMoveUpClick = { position -> moveActionUp(position) },
+            onMoveDownClick = { position -> moveActionDown(position) },
+            onLocateClick = { position -> previewActionLocation(position) }
         )
         rvActions.layoutManager = LinearLayoutManager(this)
         rvActions.adapter = actionAdapter
+        setupActionDragAndDrop()
         setupConfigSync()
     }
 
@@ -171,6 +212,7 @@ class MainActivity : AppCompatActivity() {
         btnImportScript.setOnClickListener { showImportScriptDialog() }
         btnAddAction.setOnClickListener { addNewAction() }
         btnInspectScreen.setOnClickListener { showScreenInspectorDialog() }
+        btnShowLog.setOnClickListener { showPlaybackLogDialog() }
     }
 
     private fun fixServiceConnection() {
@@ -321,6 +363,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 重新錄製時重設腳本名稱欄位為空白（儲存時若仍空白會自動以 "default" 命名），
+     * 避免重新錄製的內容覆蓋到先前載入的具名腳本。
+     */
+    fun resetScriptNameUI() {
+        runOnUiThread {
+            etScriptName.setText("")
+        }
+    }
+
     // ---- 權限 ----
 
     private fun requestOverlayPermission() {
@@ -380,11 +432,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isFloatingServiceRunning(): Boolean {
-        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-        for (s in am.getRunningServices(Int.MAX_VALUE)) {
-            if (s.service.className == FloatingControlService::class.java.name) return true
-        }
-        return false
+        // 以 Service 的靜態狀態指標判斷（ActivityManager.getRunningServices 自 API 26 起棄用）
+        return FloatingControlService.instance != null
     }
 
     // ---- 腳本管理（存檔 / 載入 / 刪除）----
@@ -774,10 +823,15 @@ class MainActivity : AppCompatActivity() {
         layout.addView(tvOr)
         layout.addView(editText)
 
-        var alertDialog: AlertDialog? = null
+        val alertDialog = AlertDialog.Builder(this)
+            .setTitle("📥 匯入腳本")
+            .setView(layout as View)
+            .setPositiveButton("匯入貼上內容", null) // 於 onShow 覆寫，避免空內容時對話框被自動關閉
+            .setNegativeButton("取消", null)
+            .show()
 
         btnPickFile.setOnClickListener {
-            alertDialog?.dismiss()
+            alertDialog.dismiss()
             try {
                 importJsonLauncher.launch(arrayOf("*/*"))
             } catch (e: Exception) {
@@ -785,20 +839,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        alertDialog = AlertDialog.Builder(this)
-            .setTitle("📥 匯入腳本")
-            .setView(layout as View)
-            .setPositiveButton("匯入貼上內容") { dialog, _ ->
-                val inputJson = editText.text.toString().trim()
-                if (inputJson.isEmpty()) {
-                    Toast.makeText(this, "⚠️ 請點擊上方選擇 .json 檔案或貼上 JSON 內容", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                applyImportedJson(inputJson)
-                dialog.dismiss()
+        // 🌟 覆寫確定按鈕：內容為空時僅提示、不關閉對話框
+        alertDialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val inputJson = editText.text.toString().trim()
+            if (inputJson.isEmpty()) {
+                Toast.makeText(this, "⚠️ 請點擊上方選擇 .json 檔案或貼上 JSON 內容", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-            .setNegativeButton("取消", null)
-            .show()
+            applyImportedJson(inputJson)
+            alertDialog.dismiss()
+        }
     }
 
     private fun loadJsonFromUri(uri: Uri) {
@@ -861,8 +911,136 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 📍 落點預覽：在螢幕上短暫標示動作的實際落點（除錯用，1.5 秒後自動消失）
+     */
+    private fun previewActionLocation(position: Int) {
+        val action = FloatingControlService.currentActions.getOrNull(position) ?: return
+
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "需要懸浮視窗權限才能標示落點", Toast.LENGTH_SHORT).show()
+            requestOverlayPermission()
+            return
+        }
+
+        val dm = resources.displayMetrics
+        val sx = com.clickassistant.util.CoordinateScaler.computeScale(action.screenWidth, dm.widthPixels)
+        val sy = com.clickassistant.util.CoordinateScaler.computeScale(action.screenHeight, dm.heightPixels)
+
+        val x1 = action.getCalculatedX1(1, action.screenWidth, action.screenHeight) * sx
+        val y1 = action.getCalculatedY1(1, action.screenWidth, action.screenHeight) * sy
+
+        val scaledNote = if (sx != 1.0f || sy != 1.0f) "（已跨裝置縮放）" else ""
+        Toast.makeText(this, "📍 第 ${position + 1} 步落點 (${x1.toInt()}, ${y1.toInt()})$scaledNote", Toast.LENGTH_SHORT).show()
+
+        // 🌟 關鍵：先把 App 推到背景讓目標遊戲/App 畫面露出，再標示落點，
+        // 否則標記只會疊在主畫面上，看不到對目標畫面的實際位置
+        moveTaskToBack(true)
+
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        // 等 150ms 讓目標畫面浮上來後再標記
+        handler.postDelayed({
+            showLocationMarker(x1, y1, isEndPoint = false)
+            if (action.type == ScriptAction.ActionType.SWIPE) {
+                val x2 = action.getCalculatedX2(1, action.screenWidth, action.screenHeight) * sx
+                val y2 = action.getCalculatedY2(1, action.screenWidth, action.screenHeight) * sy
+                showLocationMarker(x2, y2, isEndPoint = true)
+            }
+        }, 150L)
+
+        // 標記消失（1.5 秒）後自動喚回 App
+        handler.postDelayed({
+            val bringFrontIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            startActivity(bringFrontIntent)
+        }, 1900L)
+    }
+
+    /** 繪製短暫的落點標記（不攔截觸控，1.5 秒自動移除） */
+    private fun showLocationMarker(x: Float, y: Float, isEndPoint: Boolean) {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val size = dpToPx(36)
+        val dot = TextView(this).apply {
+            text = if (isEndPoint) "◎" else "⊕"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (isEndPoint) Color.argb(200, 255, 152, 0) else Color.argb(200, 5, 150, 105))
+                setStroke(dpToPx(2), Color.WHITE)
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            size, size,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = (x - size / 2f).toInt()
+            this.y = (y - size / 2f).toInt()
+        }
+        try {
+            wm.addView(dot, params)
+            dot.postDelayed({
+                try { wm.removeView(dot) } catch (_: Exception) {}
+            }, 1500L)
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * 📋 播放執行記錄對話框（除錯用）
+     */
+    private fun showPlaybackLogDialog() {
+        val textView = TextView(this).apply {
+            text = com.clickassistant.model.PlaybackLog.format()
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(getColor(R.color.black))
+            setTextIsSelectable(true)
+            setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12))
+            background = getDrawable(R.drawable.edit_text_bg)
+        }
+        val scrollView = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dpToPx(360)
+            )
+            addView(textView)
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(8))
+            addView(scrollView)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("📋 播放執行記錄（最新在前）")
+            .setView(layout)
+            .setPositiveButton("關閉", null)
+            .setNeutralButton("🗑 清除記錄") { _, _ ->
+                com.clickassistant.model.PlaybackLog.clear()
+                Toast.makeText(this, "已清除執行記錄", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
     private fun vibrate(ms: Long) {
-        val vibrator = getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // API 31+ 改用 VibratorManager（VIBRATOR_SERVICE 自 API 31 起棄用）
+            getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(VIBRATOR_SERVICE) as? android.os.Vibrator
+        } ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             vibrator.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
         } else {
@@ -876,18 +1054,27 @@ class MainActivity : AppCompatActivity() {
         return (dp * density).toInt()
     }
 
-    private fun parseCoordinateString(text: String): Float? {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return null
-        return trimmed.toFloatOrNull() ?: try {
-            com.clickassistant.util.MathExpressionEvaluator.eval(trimmed, 1).toFloat()
-        } catch (_: Exception) { null }
+    /** ✂️ 模板圖截取選取器：點選目標中心後截取 sizePx 方塊（回調 Base64 PNG 或 null） */
+    private fun startTemplateCapturePicker(
+        currentX: Float?,
+        currentY: Float?,
+        sizePx: Int,
+        onCaptured: (String?) -> Unit
+    ) {
+        if (ClickAccessibilityServiceManager.instance == null) {
+            Toast.makeText(this, "⚠️ 無障礙服務未連線，無法截圖", Toast.LENGTH_SHORT).show()
+            return
+        }
+        startCoordinatePicker(currentX, currentY, templateCaptureSize = sizePx) { _, _, base64 ->
+            onCaptured(base64)
+        }
     }
 
     private fun startCoordinatePicker(
         currentX: Float? = null,
         currentY: Float? = null,
         isColorPick: Boolean = false,
+        templateCaptureSize: Int = 0,
         onPicked: (Float, Float, String?) -> Unit
     ) {
         if (!Settings.canDrawOverlays(this)) {
@@ -895,9 +1082,6 @@ class MainActivity : AppCompatActivity() {
             requestOverlayPermission()
             return
         }
-
-        // 🌟 隱藏懸浮控制服務的浮標，確保畫面 100% 無多餘紅圈干擾
-        FloatingControlService.instance?.hideRecordingDotPublic()
 
         // 🌟 100% 確保將 App 推至背景，直達下方遊戲畫面
         moveTaskToBack(true)
@@ -923,7 +1107,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         val guideText = TextView(this).apply {
-            text = if (isColorPick) "🎨 請點選螢幕選取目標顏色與座標" else "🎯 請點選螢幕選取目標座標"
+            text = when {
+                templateCaptureSize > 0 -> "✂️ 請點選模板圖中心（將截取 ${templateCaptureSize}x${templateCaptureSize}）"
+                isColorPick -> "🎨 請點選螢幕選取目標顏色與座標"
+                else -> "🎯 請點選螢幕選取目標座標"
+            }
             setTextColor(Color.WHITE)
             textSize = 14f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -1050,7 +1238,24 @@ class MainActivity : AppCompatActivity() {
                     }, 120L)
                 }
 
-                if (isColorPick) {
+                if (templateCaptureSize > 0) {
+                    // ✂️ 模板截取：同取色流程，先隱藏選取層再截圖裁切
+                    pickView.visibility = View.INVISIBLE
+                    pickView.postDelayed({
+                        val service = ClickAccessibilityServiceManager.instance
+                        if (service != null) {
+                            service.captureTemplatePublic(rawX, rawY, templateCaptureSize) { base64 ->
+                                pickView.visibility = View.VISIBLE
+                                renderDotAtRawScreen(rawX, rawY, isNew = true)
+                                finishAndReturn(base64)
+                            }
+                        } else {
+                            pickView.visibility = View.VISIBLE
+                            renderDotAtRawScreen(rawX, rawY, isNew = true)
+                            finishAndReturn(null)
+                        }
+                    }, 50L)
+                } else if (isColorPick) {
                     // 🌟 關鍵修復：進行截圖取色前，先將選取層設為 INVISIBLE 隱藏並延遲 50ms，確保 SurfaceFlinger 完全刷新無遮擋畫面！
                     pickView.visibility = View.INVISIBLE
                     pickView.postDelayed({
@@ -1095,616 +1300,83 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun editAction(position: Int) {
-        val action = FloatingControlService.currentActions.getOrNull(position) ?: return
-        val dialogView = layoutInflater.inflate(R.layout.dialog_edit_action, null)
-
-        val rgActionType = dialogView.findViewById<RadioGroup>(R.id.rgActionType)
-        val rbClick = dialogView.findViewById<RadioButton>(R.id.rbClick)
-        val rbSwipe = dialogView.findViewById<RadioButton>(R.id.rbSwipe)
-        val rbWait = dialogView.findViewById<RadioButton>(R.id.rbWait)
-
-        val layoutStartPoint = dialogView.findViewById<View>(R.id.layoutStartPoint)
-        val layoutEndPoint = dialogView.findViewById<View>(R.id.layoutEndPoint)
-        val layoutDuration = dialogView.findViewById<View>(R.id.layoutDuration)
-        val tvDurationLabel = dialogView.findViewById<TextView>(R.id.tvDurationLabel)
-
-        val etX1 = dialogView.findViewById<EditText>(R.id.etX1)
-        val etY1 = dialogView.findViewById<EditText>(R.id.etY1)
-        val etX2 = dialogView.findViewById<EditText>(R.id.etX2)
-        val etY2 = dialogView.findViewById<EditText>(R.id.etY2)
-        val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
-        val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
-        val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
-
-        val rgRunCondition = dialogView.findViewById<RadioGroup>(R.id.rgRunCondition)
-        val rbRunEvery = dialogView.findViewById<RadioButton>(R.id.rbRunEvery)
-        val rbRunFirst = dialogView.findViewById<RadioButton>(R.id.rbRunFirst)
-        val rbRunLast = dialogView.findViewById<RadioButton>(R.id.rbRunLast)
-        val etRepeatCount = dialogView.findViewById<EditText>(R.id.etRepeatCount)
-
-        val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
-        val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
-
-        val rbCondition = dialogView.findViewById<RadioButton>(R.id.rbCondition)
-        val layoutConditionSettings = dialogView.findViewById<View>(R.id.layoutConditionSettings)
-        val etTargetText = dialogView.findViewById<EditText>(R.id.etTargetText)
-        val rgConditionMode = dialogView.findViewById<RadioGroup>(R.id.rgConditionMode)
-        val rbModeText = dialogView.findViewById<RadioButton>(R.id.rbModeText)
-        val rbModeColorMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorMatch)
-        val rbModeColorNotMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorNotMatch)
-        val rbModeViewId = dialogView.findViewById<RadioButton>(R.id.rbModeViewId)
-
-        val layoutTextConditionSettings = dialogView.findViewById<View>(R.id.layoutTextConditionSettings)
-        val layoutColorSettings = dialogView.findViewById<View>(R.id.layoutColorSettings)
-        val btnPickColor = dialogView.findViewById<Button>(R.id.btnPickColor)
-        val etTargetColor = dialogView.findViewById<EditText>(R.id.etTargetColor)
-        val etColorTolerance = dialogView.findViewById<EditText>(R.id.etColorTolerance)
-
-        val rgOnMatchAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMatchAction)
-        val rbMatchClick = dialogView.findViewById<RadioButton>(R.id.rbMatchClick)
-        val rbMatchGoto = dialogView.findViewById<RadioButton>(R.id.rbMatchGoto)
-        val rbMatchStop = dialogView.findViewById<RadioButton>(R.id.rbMatchStop)
-        val rbMatchContinue = dialogView.findViewById<RadioButton>(R.id.rbMatchContinue)
-        val layoutMatchGoto = dialogView.findViewById<View>(R.id.layoutMatchGoto)
-        val etMatchGotoStep = dialogView.findViewById<EditText>(R.id.etMatchGotoStep)
-
-        val rgOnMissAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMissAction)
-        val rbMissContinue = dialogView.findViewById<RadioButton>(R.id.rbMissContinue)
-        val rbMissGoto = dialogView.findViewById<RadioButton>(R.id.rbMissGoto)
-        val rbMissStop = dialogView.findViewById<RadioButton>(R.id.rbMissStop)
-        val layoutMissGoto = dialogView.findViewById<View>(R.id.layoutMissGoto)
-        val etMissGotoStep = dialogView.findViewById<EditText>(R.id.etMissGotoStep)
-
-        // Populate initial values
-        etDelayAfter.setText(action.delayAfter.toString())
-        etDuration.setText(action.duration.toString())
-        etX1.setText(action.x1Expr)
-        etY1.setText(action.y1Expr)
-        etX2.setText(action.x2Expr)
-        etY2.setText(action.y2Expr)
-        etRemark.setText(action.remark)
-        etRepeatCount.setText(action.repeatCount.toString())
-        etTargetText.setText(action.targetText)
-        etTargetColor.setText(action.targetColor)
-        etColorTolerance.setText(action.colorTolerance.toString())
-        etMatchGotoStep.setText(action.onMatchGotoStep.toString())
-        etMissGotoStep.setText(action.onMissGotoStep.toString())
-
-        when (action.conditionMode) {
-            com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS, com.clickassistant.model.ConditionMatchMode.VIEW_ID_MATCH -> {
-                rbModeText.isChecked = true
-                layoutTextConditionSettings.visibility = View.VISIBLE
-                layoutColorSettings.visibility = View.GONE
-            }
-            com.clickassistant.model.ConditionMatchMode.COLOR_MATCH -> {
-                rbModeColorMatch.isChecked = true
-                layoutTextConditionSettings.visibility = View.GONE
-                layoutColorSettings.visibility = View.VISIBLE
-            }
-            com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH -> {
-                rbModeColorNotMatch.isChecked = true
-                layoutTextConditionSettings.visibility = View.GONE
-                layoutColorSettings.visibility = View.VISIBLE
-            }
+    private fun moveActionUp(position: Int) {
+        if (position > 0 && position < FloatingControlService.currentActions.size) {
+            java.util.Collections.swap(FloatingControlService.currentActions, position, position - 1)
+            updateActionCountFromService()
+            FloatingControlService.instance?.refreshUI()
+            Toast.makeText(this, "已將第 ${position + 1} 步上移至第 $position 步", Toast.LENGTH_SHORT).show()
         }
+    }
 
-        rgConditionMode.setOnCheckedChangeListener { _, checkedId ->
-            if (checkedId == R.id.rbModeColorMatch || checkedId == R.id.rbModeColorNotMatch) {
-                layoutTextConditionSettings.visibility = View.GONE
-                layoutColorSettings.visibility = View.VISIBLE
-                layoutStartPoint.visibility = View.VISIBLE
-            } else {
-                layoutTextConditionSettings.visibility = View.VISIBLE
-                layoutColorSettings.visibility = View.GONE
-                layoutStartPoint.visibility = View.GONE
-            }
+    private fun moveActionDown(position: Int) {
+        if (position >= 0 && position < FloatingControlService.currentActions.size - 1) {
+            java.util.Collections.swap(FloatingControlService.currentActions, position, position + 1)
+            updateActionCountFromService()
+            FloatingControlService.instance?.refreshUI()
+            Toast.makeText(this, "已將第 ${position + 1} 步下移至第 ${position + 2} 步", Toast.LENGTH_SHORT).show()
         }
+    }
 
-        when (action.runCondition) {
-            com.clickassistant.model.RunCondition.EVERY_RUN -> rbRunEvery.isChecked = true
-            com.clickassistant.model.RunCondition.FIRST_RUN_ONLY -> rbRunFirst.isChecked = true
-            com.clickassistant.model.RunCondition.LAST_RUN_ONLY -> rbRunLast.isChecked = true
-        }
-
-        when (action.onMatchAction) {
-            com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET -> rbMatchClick.isChecked = true
-            com.clickassistant.model.MatchResultAction.GOTO_STEP -> {
-                rbMatchGoto.isChecked = true
-                layoutMatchGoto.visibility = View.VISIBLE
-            }
-            com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> rbMatchStop.isChecked = true
-            com.clickassistant.model.MatchResultAction.CONTINUE -> rbMatchContinue.isChecked = true
-        }
-
-        when (action.onMissAction) {
-            com.clickassistant.model.MatchResultAction.GOTO_STEP -> {
-                rbMissGoto.isChecked = true
-                layoutMissGoto.visibility = View.VISIBLE
-            }
-            com.clickassistant.model.MatchResultAction.STOP_SCRIPT -> rbMissStop.isChecked = true
-            else -> rbMissContinue.isChecked = true
-        }
-
-        rgOnMatchAction.setOnCheckedChangeListener { _, checkedId ->
-            layoutMatchGoto.visibility = if (checkedId == R.id.rbMatchGoto) View.VISIBLE else View.GONE
-        }
-        rgOnMissAction.setOnCheckedChangeListener { _, checkedId ->
-            layoutMissGoto.visibility = if (checkedId == R.id.rbMissGoto) View.VISIBLE else View.GONE
-        }
-
-        // Set type and adjust visibility
-        fun updateFieldVisibility(type: ScriptAction.ActionType) {
-            when (type) {
-                ScriptAction.ActionType.CLICK -> {
-                    layoutStartPoint.visibility = View.VISIBLE
-                    layoutEndPoint.visibility = View.GONE
-                    layoutDuration.visibility = View.GONE
-                    layoutConditionSettings.visibility = View.GONE
-                }
-                ScriptAction.ActionType.SWIPE -> {
-                    layoutStartPoint.visibility = View.VISIBLE
-                    layoutEndPoint.visibility = View.VISIBLE
-                    layoutDuration.visibility = View.VISIBLE
-                    layoutConditionSettings.visibility = View.GONE
-                    tvDurationLabel.text = "滑動時間 (毫秒)"
-                }
-                ScriptAction.ActionType.WAIT -> {
-                    layoutStartPoint.visibility = View.GONE
-                    layoutEndPoint.visibility = View.GONE
-                    layoutDuration.visibility = View.VISIBLE
-                    layoutConditionSettings.visibility = View.GONE
-                    tvDurationLabel.text = "等待時間 (毫秒)"
-                }
-                ScriptAction.ActionType.CONDITION -> {
-                    layoutEndPoint.visibility = View.GONE
-                    layoutDuration.visibility = View.GONE
-                    layoutConditionSettings.visibility = View.VISIBLE
-                    if (rgConditionMode.checkedRadioButtonId == R.id.rbModeColorMatch || rgConditionMode.checkedRadioButtonId == R.id.rbModeColorNotMatch) {
-                        layoutStartPoint.visibility = View.VISIBLE
-                    } else {
-                        layoutStartPoint.visibility = View.GONE
+    private fun setupActionDragAndDrop() {
+        val itemTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val fromPos = viewHolder.adapterPosition
+                val toPos = target.adapterPosition
+                if (fromPos != RecyclerView.NO_POSITION && toPos != RecyclerView.NO_POSITION && fromPos != toPos) {
+                    if (fromPos in FloatingControlService.currentActions.indices && toPos in FloatingControlService.currentActions.indices) {
+                        java.util.Collections.swap(FloatingControlService.currentActions, fromPos, toPos)
+                        actionAdapter.notifyItemMoved(fromPos, toPos)
+                        return true
                     }
                 }
+                return false
             }
-        }
 
-        when (action.type) {
-            ScriptAction.ActionType.CLICK -> {
-                rbClick.isChecked = true
-                updateFieldVisibility(ScriptAction.ActionType.CLICK)
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                // Not used
             }
-            ScriptAction.ActionType.SWIPE -> {
-                rbSwipe.isChecked = true
-                updateFieldVisibility(ScriptAction.ActionType.SWIPE)
-            }
-            ScriptAction.ActionType.WAIT -> {
-                rbWait.isChecked = true
-                updateFieldVisibility(ScriptAction.ActionType.WAIT)
-            }
-            ScriptAction.ActionType.CONDITION -> {
-                rbCondition.isChecked = true
-                updateFieldVisibility(ScriptAction.ActionType.CONDITION)
-            }
-        }
 
-        rgActionType.setOnCheckedChangeListener { _, checkedId ->
-            when (checkedId) {
-                R.id.rbClick -> updateFieldVisibility(ScriptAction.ActionType.CLICK)
-                R.id.rbSwipe -> updateFieldVisibility(ScriptAction.ActionType.SWIPE)
-                R.id.rbWait -> updateFieldVisibility(ScriptAction.ActionType.WAIT)
-                R.id.rbCondition -> updateFieldVisibility(ScriptAction.ActionType.CONDITION)
-            }
-        }
-
-        val builder = AlertDialog.Builder(this)
-            .setTitle("編輯第 ${position + 1} 個動作")
-            .setView(dialogView)
-            .setPositiveButton("儲存") { dialog, _ ->
-                val selectedType = when (rgActionType.checkedRadioButtonId) {
-                    R.id.rbClick -> ScriptAction.ActionType.CLICK
-                    R.id.rbSwipe -> ScriptAction.ActionType.SWIPE
-                    R.id.rbWait -> ScriptAction.ActionType.WAIT
-                    R.id.rbCondition -> ScriptAction.ActionType.CONDITION
-                    else -> ScriptAction.ActionType.CLICK
-                }
-
-                val x1Expr = etX1.text.toString().trim().ifBlank { "0" }
-                val y1Expr = etY1.text.toString().trim().ifBlank { "0" }
-                val x2Expr = etX2.text.toString().trim().ifBlank { x1Expr }
-                val y2Expr = etY2.text.toString().trim().ifBlank { y1Expr }
-
-                val x1Val = com.clickassistant.util.MathExpressionEvaluator.eval(x1Expr, 1).toFloat()
-                val y1Val = com.clickassistant.util.MathExpressionEvaluator.eval(y1Expr, 1).toFloat()
-                val x2Val = com.clickassistant.util.MathExpressionEvaluator.eval(x2Expr, 1).toFloat()
-                val y2Val = com.clickassistant.util.MathExpressionEvaluator.eval(y2Expr, 1).toFloat()
-
-                val duration = etDuration.text.toString().toLongOrNull() ?: 0L
-                val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
-                val remark = etRemark.text.toString().trim()
-                val selectedRunCondition = when (rgRunCondition.checkedRadioButtonId) {
-                    R.id.rbRunFirst -> com.clickassistant.model.RunCondition.FIRST_RUN_ONLY
-                    R.id.rbRunLast -> com.clickassistant.model.RunCondition.LAST_RUN_ONLY
-                    else -> com.clickassistant.model.RunCondition.EVERY_RUN
-                }
-                val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
-
-                val selectedCondMode = when (rgConditionMode.checkedRadioButtonId) {
-                    R.id.rbModeColorMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_MATCH
-                    R.id.rbModeColorNotMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH
-                    R.id.rbModeViewId -> com.clickassistant.model.ConditionMatchMode.VIEW_ID_MATCH
-                    else -> com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS
-                }
-
-                val onMatchAct = when (rgOnMatchAction.checkedRadioButtonId) {
-                    R.id.rbMatchGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
-                    R.id.rbMatchStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
-                    R.id.rbMatchContinue -> com.clickassistant.model.MatchResultAction.CONTINUE
-                    else -> com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET
-                }
-
-                val onMissAct = when (rgOnMissAction.checkedRadioButtonId) {
-                    R.id.rbMissGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
-                    R.id.rbMissStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
-                    else -> com.clickassistant.model.MatchResultAction.CONTINUE
-                }
-
-                val updatedAction = ScriptAction(
-                    type = selectedType,
-                    screenWidth = action.screenWidth,
-                    screenHeight = action.screenHeight,
-                    x1 = x1Val,
-                    y1 = y1Val,
-                    x2 = x2Val,
-                    y2 = y2Val,
-                    x1Expr = x1Expr,
-                    y1Expr = y1Expr,
-                    x2Expr = x2Expr,
-                    y2Expr = y2Expr,
-                    duration = duration,
-                    delayAfter = delayAfter,
-                    remark = remark,
-                    runCondition = selectedRunCondition,
-                    repeatCount = repeatCount,
-                    conditionMode = selectedCondMode,
-                    targetText = etTargetText.text.toString().trim(),
-                    targetColor = etTargetColor.text.toString().trim().ifBlank { "#FF0000" },
-                    colorTolerance = etColorTolerance.text.toString().toIntOrNull()?.coerceIn(0, 100) ?: 20,
-                    onMatchAction = onMatchAct,
-                    onMatchGotoStep = etMatchGotoStep.text.toString().toIntOrNull() ?: 1,
-                    onMissAction = onMissAct,
-                    onMissGotoStep = etMissGotoStep.text.toString().toIntOrNull() ?: 1
-                )
-
-                FloatingControlService.currentActions[position] = updatedAction
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
                 updateActionCountFromService()
                 FloatingControlService.instance?.refreshUI()
-                Toast.makeText(this, "已更新動作", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
             }
-            .setNegativeButton("取消", null)
+        })
+        itemTouchHelper.attachToRecyclerView(rvActions)
+    }
 
-        val alertDialog = builder.create()
+    /** 提供給 ActionEditDialog 的座標選取器（隱藏 templateCaptureSize 參數） */
+    private fun pickCoordinatesFromDialog(
+        currentX: Float?, currentY: Float?, isColorPick: Boolean,
+        onPicked: (Float, Float, String?) -> Unit
+    ) {
+        startCoordinatePicker(currentX, currentY, isColorPick, onPicked = onPicked)
+    }
 
-        btnPickStart.setOnClickListener {
-            alertDialog.hide()
-            val curX = parseCoordinateString(etX1.text.toString())
-            val curY = parseCoordinateString(etY1.text.toString())
-            startCoordinatePicker(curX, curY) { x, y, _ ->
-                etX1.setText(x.toInt().toString())
-                etY1.setText(y.toInt().toString())
-                alertDialog.show()
-            }
+    private fun editAction(position: Int) {
+        val action = FloatingControlService.currentActions.getOrNull(position) ?: return
+        ActionEditDialog.show(this, action, position, ::pickCoordinatesFromDialog, ::startTemplateCapturePicker) { updatedAction ->
+            FloatingControlService.currentActions[position] = updatedAction
+            updateActionCountFromService()
+            FloatingControlService.instance?.refreshUI()
+            Toast.makeText(this, "已更新動作", Toast.LENGTH_SHORT).show()
         }
-
-        btnPickColor.setOnClickListener {
-            alertDialog.hide()
-            val curX = parseCoordinateString(etX1.text.toString())
-            val curY = parseCoordinateString(etY1.text.toString())
-            startCoordinatePicker(curX, curY, isColorPick = true) { x, y, hex ->
-                etX1.setText(x.toInt().toString())
-                etY1.setText(y.toInt().toString())
-                if (hex != null) {
-                    etTargetColor.setText(hex)
-                    Toast.makeText(this@MainActivity, "🎨 已成功取得座標 (${x.toInt()}, ${y.toInt()}) 顏色色碼: $hex", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "⚠️ 無法讀取螢幕顏色（請確保無障礙服務「自動點擊助理」已在系統設定重新關閉再啟用以載入截圖權限）", Toast.LENGTH_LONG).show()
-                }
-                alertDialog.show()
-            }
-        }
-
-        btnPickEnd.setOnClickListener {
-            alertDialog.hide()
-            val curX = parseCoordinateString(etX2.text.toString())
-            val curY = parseCoordinateString(etY2.text.toString())
-            startCoordinatePicker(curX, curY) { x, y, _ ->
-                etX2.setText(x.toInt().toString())
-                etY2.setText(y.toInt().toString())
-                alertDialog.show()
-            }
-        }
-
-        alertDialog.show()
     }
 
     private fun addNewAction() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_edit_action, null)
-
-        val rgActionType = dialogView.findViewById<RadioGroup>(R.id.rgActionType)
-        val rbClick = dialogView.findViewById<RadioButton>(R.id.rbClick)
-
-        val layoutStartPoint = dialogView.findViewById<View>(R.id.layoutStartPoint)
-        val layoutEndPoint = dialogView.findViewById<View>(R.id.layoutEndPoint)
-        val layoutDuration = dialogView.findViewById<View>(R.id.layoutDuration)
-        val tvDurationLabel = dialogView.findViewById<TextView>(R.id.tvDurationLabel)
-
-        val etX1 = dialogView.findViewById<EditText>(R.id.etX1)
-        val etY1 = dialogView.findViewById<EditText>(R.id.etY1)
-        val etX2 = dialogView.findViewById<EditText>(R.id.etX2)
-        val etY2 = dialogView.findViewById<EditText>(R.id.etY2)
-        val etDuration = dialogView.findViewById<EditText>(R.id.etDuration)
-        val etDelayAfter = dialogView.findViewById<EditText>(R.id.etDelayAfter)
-        val etRemark = dialogView.findViewById<EditText>(R.id.etRemark)
-        val rgRunCondition = dialogView.findViewById<RadioGroup>(R.id.rgRunCondition)
-        val rbRunEvery = dialogView.findViewById<RadioButton>(R.id.rbRunEvery)
-        val etRepeatCount = dialogView.findViewById<EditText>(R.id.etRepeatCount)
-
-        val rbCondition = dialogView.findViewById<RadioButton>(R.id.rbCondition)
-        val layoutConditionSettings = dialogView.findViewById<View>(R.id.layoutConditionSettings)
-        val etTargetText = dialogView.findViewById<EditText>(R.id.etTargetText)
-        val rgConditionMode = dialogView.findViewById<RadioGroup>(R.id.rgConditionMode)
-        val rbModeText = dialogView.findViewById<RadioButton>(R.id.rbModeText)
-        val rbModeColorMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorMatch)
-        val rbModeColorNotMatch = dialogView.findViewById<RadioButton>(R.id.rbModeColorNotMatch)
-        val rbModeViewId = dialogView.findViewById<RadioButton>(R.id.rbModeViewId)
-
-        val layoutTextConditionSettings = dialogView.findViewById<View>(R.id.layoutTextConditionSettings)
-        val layoutColorSettings = dialogView.findViewById<View>(R.id.layoutColorSettings)
-        val btnPickColor = dialogView.findViewById<Button>(R.id.btnPickColor)
-        val etTargetColor = dialogView.findViewById<EditText>(R.id.etTargetColor)
-        val etColorTolerance = dialogView.findViewById<EditText>(R.id.etColorTolerance)
-
-        val rgOnMatchAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMatchAction)
-        val rbMatchClick = dialogView.findViewById<RadioButton>(R.id.rbMatchClick)
-        val rbMatchGoto = dialogView.findViewById<RadioButton>(R.id.rbMatchGoto)
-        val rbMatchStop = dialogView.findViewById<RadioButton>(R.id.rbMatchStop)
-        val rbMatchContinue = dialogView.findViewById<RadioButton>(R.id.rbMatchContinue)
-        val layoutMatchGoto = dialogView.findViewById<View>(R.id.layoutMatchGoto)
-        val etMatchGotoStep = dialogView.findViewById<EditText>(R.id.etMatchGotoStep)
-
-        val rgOnMissAction = dialogView.findViewById<RadioGroup>(R.id.rgOnMissAction)
-        val rbMissContinue = dialogView.findViewById<RadioButton>(R.id.rbMissContinue)
-        val rbMissGoto = dialogView.findViewById<RadioButton>(R.id.rbMissGoto)
-        val rbMissStop = dialogView.findViewById<RadioButton>(R.id.rbMissStop)
-        val layoutMissGoto = dialogView.findViewById<View>(R.id.layoutMissGoto)
-        val etMissGotoStep = dialogView.findViewById<EditText>(R.id.etMissGotoStep)
-
-        val btnPickStart = dialogView.findViewById<Button>(R.id.btnPickStart)
-        val btnPickEnd = dialogView.findViewById<Button>(R.id.btnPickEnd)
-
-        // Populate default values
-        etDelayAfter.setText("500")
-        etDuration.setText("200")
-        etX1.setText("540")
-        etY1.setText("960")
-        etX2.setText("540")
-        etY2.setText("960")
-        rbRunEvery.isChecked = true
-        etRepeatCount.setText("1")
-        rbMatchClick.isChecked = true
-        rbMissContinue.isChecked = true
-        etMatchGotoStep.setText("1")
-        etMissGotoStep.setText("1")
-
-        rbModeColorMatch.isChecked = true
-        layoutTextConditionSettings.visibility = View.GONE
-        layoutColorSettings.visibility = View.VISIBLE
-
-        rgConditionMode.setOnCheckedChangeListener { _, checkedId ->
-            if (checkedId == R.id.rbModeColorMatch || checkedId == R.id.rbModeColorNotMatch) {
-                layoutTextConditionSettings.visibility = View.GONE
-                layoutColorSettings.visibility = View.VISIBLE
-                layoutStartPoint.visibility = View.VISIBLE
-            } else {
-                layoutTextConditionSettings.visibility = View.VISIBLE
-                layoutColorSettings.visibility = View.GONE
-                layoutStartPoint.visibility = View.GONE
-            }
+        ActionEditDialog.show(this, null, FloatingControlService.currentActions.size, ::pickCoordinatesFromDialog, ::startTemplateCapturePicker) { newAction ->
+            FloatingControlService.currentActions.add(newAction)
+            updateActionCountFromService()
+            FloatingControlService.instance?.refreshUI()
+            Toast.makeText(this, "已新增動作", Toast.LENGTH_SHORT).show()
         }
-
-        rgOnMatchAction.setOnCheckedChangeListener { _, checkedId ->
-            layoutMatchGoto.visibility = if (checkedId == R.id.rbMatchGoto) View.VISIBLE else View.GONE
-        }
-        rgOnMissAction.setOnCheckedChangeListener { _, checkedId ->
-            layoutMissGoto.visibility = if (checkedId == R.id.rbMissGoto) View.VISIBLE else View.GONE
-        }
-
-        fun updateFieldVisibility(type: ScriptAction.ActionType) {
-            when (type) {
-                ScriptAction.ActionType.CLICK -> {
-                    layoutStartPoint.visibility = View.VISIBLE
-                    layoutEndPoint.visibility = View.GONE
-                    layoutDuration.visibility = View.GONE
-                    layoutConditionSettings.visibility = View.GONE
-                }
-                ScriptAction.ActionType.SWIPE -> {
-                    layoutStartPoint.visibility = View.VISIBLE
-                    layoutEndPoint.visibility = View.VISIBLE
-                    layoutDuration.visibility = View.VISIBLE
-                    layoutConditionSettings.visibility = View.GONE
-                    tvDurationLabel.text = "滑動時間 (毫秒)"
-                }
-                ScriptAction.ActionType.WAIT -> {
-                    layoutStartPoint.visibility = View.GONE
-                    layoutEndPoint.visibility = View.GONE
-                    layoutDuration.visibility = View.VISIBLE
-                    layoutConditionSettings.visibility = View.GONE
-                    tvDurationLabel.text = "等待時間 (毫秒)"
-                }
-                ScriptAction.ActionType.CONDITION -> {
-                    layoutEndPoint.visibility = View.GONE
-                    layoutDuration.visibility = View.GONE
-                    layoutConditionSettings.visibility = View.VISIBLE
-                    if (rgConditionMode.checkedRadioButtonId == R.id.rbModeColorMatch || rgConditionMode.checkedRadioButtonId == R.id.rbModeColorNotMatch) {
-                        layoutStartPoint.visibility = View.VISIBLE
-                    } else {
-                        layoutStartPoint.visibility = View.GONE
-                    }
-                }
-            }
-        }
-
-        // Default to CLICK
-        rbClick.isChecked = true
-        updateFieldVisibility(ScriptAction.ActionType.CLICK)
-
-        rgActionType.setOnCheckedChangeListener { _, checkedId ->
-            when (checkedId) {
-                R.id.rbClick -> updateFieldVisibility(ScriptAction.ActionType.CLICK)
-                R.id.rbSwipe -> updateFieldVisibility(ScriptAction.ActionType.SWIPE)
-                R.id.rbWait -> updateFieldVisibility(ScriptAction.ActionType.WAIT)
-                R.id.rbCondition -> updateFieldVisibility(ScriptAction.ActionType.CONDITION)
-            }
-        }
-
-        val builder = AlertDialog.Builder(this)
-            .setTitle("新增動作")
-            .setView(dialogView)
-            .setPositiveButton("新增") { dialog, _ ->
-                val selectedType = when (rgActionType.checkedRadioButtonId) {
-                    R.id.rbClick -> ScriptAction.ActionType.CLICK
-                    R.id.rbSwipe -> ScriptAction.ActionType.SWIPE
-                    R.id.rbWait -> ScriptAction.ActionType.WAIT
-                    R.id.rbCondition -> ScriptAction.ActionType.CONDITION
-                    else -> ScriptAction.ActionType.CLICK
-                }
-
-                val x1Expr = etX1.text.toString().trim().ifBlank { "0" }
-                val y1Expr = etY1.text.toString().trim().ifBlank { "0" }
-                val x2Expr = etX2.text.toString().trim().ifBlank { x1Expr }
-                val y2Expr = etY2.text.toString().trim().ifBlank { y1Expr }
-
-                val x1Val = com.clickassistant.util.MathExpressionEvaluator.eval(x1Expr, 1).toFloat()
-                val y1Val = com.clickassistant.util.MathExpressionEvaluator.eval(y1Expr, 1).toFloat()
-                val x2Val = com.clickassistant.util.MathExpressionEvaluator.eval(x2Expr, 1).toFloat()
-                val y2Val = com.clickassistant.util.MathExpressionEvaluator.eval(y2Expr, 1).toFloat()
-
-                val duration = etDuration.text.toString().toLongOrNull() ?: 0L
-                val delayAfter = etDelayAfter.text.toString().toLongOrNull() ?: 0L
-                val remark = etRemark.text.toString().trim()
-                val selectedRunCondition = when (rgRunCondition.checkedRadioButtonId) {
-                    R.id.rbRunFirst -> com.clickassistant.model.RunCondition.FIRST_RUN_ONLY
-                    R.id.rbRunLast -> com.clickassistant.model.RunCondition.LAST_RUN_ONLY
-                    else -> com.clickassistant.model.RunCondition.EVERY_RUN
-                }
-                val repeatCount = etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
-
-                val selectedCondMode = when (rgConditionMode.checkedRadioButtonId) {
-                    R.id.rbModeColorMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_MATCH
-                    R.id.rbModeColorNotMatch -> com.clickassistant.model.ConditionMatchMode.COLOR_NOT_MATCH
-                    R.id.rbModeViewId -> com.clickassistant.model.ConditionMatchMode.VIEW_ID_MATCH
-                    else -> com.clickassistant.model.ConditionMatchMode.TEXT_CONTAINS
-                }
-
-                val onMatchAct = when (rgOnMatchAction.checkedRadioButtonId) {
-                    R.id.rbMatchGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
-                    R.id.rbMatchStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
-                    R.id.rbMatchContinue -> com.clickassistant.model.MatchResultAction.CONTINUE
-                    else -> com.clickassistant.model.MatchResultAction.CLICK_MATCHED_TARGET
-                }
-
-                val onMissAct = when (rgOnMissAction.checkedRadioButtonId) {
-                    R.id.rbMissGoto -> com.clickassistant.model.MatchResultAction.GOTO_STEP
-                    R.id.rbMissStop -> com.clickassistant.model.MatchResultAction.STOP_SCRIPT
-                    else -> com.clickassistant.model.MatchResultAction.CONTINUE
-                }
-
-                val dm = resources.displayMetrics
-                val actionTypeLabel = when (selectedType) {
-                    ScriptAction.ActionType.CLICK -> "點擊"
-                    ScriptAction.ActionType.SWIPE -> "滑動"
-                    ScriptAction.ActionType.WAIT -> "等待"
-                    ScriptAction.ActionType.CONDITION -> "條件判斷"
-                }
-                val autoRemark = remark.ifBlank { "手動新增${actionTypeLabel} #${FloatingControlService.currentActions.size + 1} (${dm.widthPixels}x${dm.heightPixels})" }
-                val newAction = ScriptAction(
-                    type = selectedType,
-                    screenWidth = dm.widthPixels,
-                    screenHeight = dm.heightPixels,
-                    x1 = x1Val,
-                    y1 = y1Val,
-                    x2 = x2Val,
-                    y2 = y2Val,
-                    x1Expr = x1Expr,
-                    y1Expr = y1Expr,
-                    x2Expr = x2Expr,
-                    y2Expr = y2Expr,
-                    duration = duration,
-                    delayAfter = delayAfter,
-                    remark = autoRemark,
-                    runCondition = selectedRunCondition,
-                    repeatCount = repeatCount,
-                    conditionMode = selectedCondMode,
-                    targetText = etTargetText.text.toString().trim(),
-                    targetColor = etTargetColor.text.toString().trim().ifBlank { "#FF0000" },
-                    colorTolerance = etColorTolerance.text.toString().toIntOrNull()?.coerceIn(0, 100) ?: 20,
-                    onMatchAction = onMatchAct,
-                    onMatchGotoStep = etMatchGotoStep.text.toString().toIntOrNull() ?: 1,
-                    onMissAction = onMissAct,
-                    onMissGotoStep = etMissGotoStep.text.toString().toIntOrNull() ?: 1
-                )
-
-                FloatingControlService.currentActions.add(newAction)
-                updateActionCountFromService()
-                FloatingControlService.instance?.refreshUI()
-                Toast.makeText(this, "已新增動作", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            .setNegativeButton("取消", null)
-
-        val alertDialog = builder.create()
-
-        btnPickStart.setOnClickListener {
-            alertDialog.hide()
-            val curX = parseCoordinateString(etX1.text.toString())
-            val curY = parseCoordinateString(etY1.text.toString())
-            startCoordinatePicker(curX, curY) { x, y, _ ->
-                etX1.setText(x.toInt().toString())
-                etY1.setText(y.toInt().toString())
-                alertDialog.show()
-            }
-        }
-
-        btnPickColor.setOnClickListener {
-            alertDialog.hide()
-            val curX = parseCoordinateString(etX1.text.toString())
-            val curY = parseCoordinateString(etY1.text.toString())
-            startCoordinatePicker(curX, curY, isColorPick = true) { x, y, hex ->
-                etX1.setText(x.toInt().toString())
-                etY1.setText(y.toInt().toString())
-                if (hex != null) {
-                    etTargetColor.setText(hex)
-                    Toast.makeText(this@MainActivity, "🎨 已成功取得座標 (${x.toInt()}, ${y.toInt()}) 顏色色碼: $hex", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "⚠️ 無法讀取螢幕顏色（請確保無障礙服務「自動點擊助理」已在系統設定重新關閉再啟用以載入截圖權限）", Toast.LENGTH_LONG).show()
-                }
-                alertDialog.show()
-            }
-        }
-
-        btnPickEnd.setOnClickListener {
-            alertDialog.hide()
-            val curX = parseCoordinateString(etX2.text.toString())
-            val curY = parseCoordinateString(etY2.text.toString())
-            startCoordinatePicker(curX, curY) { x, y, _ ->
-                etX2.setText(x.toInt().toString())
-                etY2.setText(y.toInt().toString())
-                alertDialog.show()
-            }
-        }
-
-        alertDialog.show()
     }
 
     private fun setupConfigSync() {

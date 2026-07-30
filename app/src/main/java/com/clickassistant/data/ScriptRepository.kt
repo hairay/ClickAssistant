@@ -16,9 +16,11 @@ class ScriptRepository(private val context: Context) {
      */
     fun save(config: ScriptConfig): Boolean {
         return try {
+            // apply() 為非同步寫碟：避免含 Base64 模板圖的大型腳本以 commit() 同步 I/O 阻塞主執行緒
             prefs.edit()
                 .putString(keyOf(config.name), config.toJson().toString(2))
-                .commit()
+                .apply()
+            true
         } catch (e: Exception) {
             false
         }
